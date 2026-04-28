@@ -1,0 +1,2442 @@
+# Bug: Heartbeat 定时任务结构化状态退化在静默跳过与误发失败提示之间漂移
+
+- **发现时间**: 2026-04-15 14:05 CST
+- **Bug Type**: Business Error
+- **严重等级**: P2
+- **状态**: Fixing
+
+## 修复进展
+
+- `2026-04-28 14:00` 最近一小时真实窗口确认这条缺陷仍未收口，而且 `14:00-14:01` 的最新整点窗口继续在 `JsonNoop / Empty` 间混跑，并额外叠加了 Tavily 全 key 不可用但工具层仍记成功的质量退化：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`14:00` 窗口目前已落成 12 条 heartbeat 完成样本，仍全部是 `noop + skipped_noop + delivered=0`，没有任何一条恢复成稳定单一契约或进入 `triggered/sent`。
+  - 最新 12 条样本分布如下：
+    - `parse_kind=JsonNoop`：`8802`（`TEM破位预警`）、`8803`（`CAI破位预警`）、`8805`（`全天原油价格3小时播报`）、`8806`（`小米30港元破位预警`）、`8809`（`Cerebras IPO与业务进展心跳监控`）、`8810`（`RKLB异动监控`）
+    - `parse_kind=Empty`：`8801`（`ASTS 重大异动心跳监控`）、`8804`（`TEM大事件心跳监控`）、`8807`（`持仓重大事件心跳检测`）、`8808`（`小米破位预警`）、`8811`（`Monitor_Watchlist_11`）、`8812`（`ORCL 大事件监控`）
+  - `data/runtime/logs/sidecar.log` 证明这批 `Empty` 样本仍是 `raw_chars=0` 的空返回却被当成合法 `noop`：
+    - `14:00:24.321` `ASTS 重大异动心跳监控`：`parse_kind=Empty raw_preview=""`
+    - `14:00:31.195` `TEM大事件心跳监控`：`parse_kind=Empty raw_preview=""`
+    - `14:00:36.043` `持仓重大事件心跳检测`：`parse_kind=Empty raw_preview=""`
+    - `14:00:46.220` `小米破位预警`：`parse_kind=Empty raw_preview=""`
+    - `14:01:13.348` `Monitor_Watchlist_11`：`parse_kind=Empty raw_preview=""`
+    - `14:01:25.926` `ORCL 大事件监控`：`parse_kind=Empty raw_preview=""`
+  - 同窗 `14:00:43.967-14:00:46.889` 还连续两次触发 `web_search`，4 个 Tavily key 全部因 quota / usage limit 被拒绝，日志明确记录 `Tavily 搜索当前不可用：已尝试 4 个 API Key，但都因额度或鉴权被拒绝`，但工具层仍回落为 `tool_execute_success name=web_search`；说明 heartbeat 链路不仅没有恢复到单一结构化状态，还继续在“搜索工具不可用但流程记成功”的退化条件下运行。
+  - 结论：到 `2026-04-28 14:01` 为止，本单仍稳定活跃；最新整点窗口延续 `JsonNoop / Empty` 混跑，且 Tavily 配额耗尽继续放大“伪成功 + 静默跳过”的质量风险，状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 13:00` 最近一小时真实窗口确认这条缺陷仍未收口，而且 `12:30` 的单次真实触发并没有带来结构化链路整体恢复；同一小时其余 heartbeat 继续在 `JsonNoop / Empty` 间混跑：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`12:30` 与 `13:00` 两个窗口共有 23 条 heartbeat 完成样本；其中只有 `run_id=8739`（`持仓重大事件心跳检测`）在 `12:31:02+08:00` 落成 `completed + sent + delivered=1`，其余 22 条仍全部是 `noop + skipped_noop + delivered=0`。
+  - `12:30` 窗口 11 条未触发 heartbeat 样本分布如下：
+    - `parse_kind=JsonNoop`：`8731`（`全天原油价格3小时播报`）、`8732`（`RKLB异动监控`）、`8733`（`小米30港元破位预警`）、`8735`（`TEM破位预警`）、`8736`（`ASTS 重大异动心跳监控`）、`8740`（`TEM大事件心跳监控`）
+    - `parse_kind=Empty`：`8729`（`CAI破位预警`）、`8730`（`ORCL 大事件监控`）、`8734`（`Monitor_Watchlist_11`）、`8737`（`Cerebras IPO与业务进展心跳监控`）、`8738`（`小米破位预警`）
+  - `13:00` 窗口 11 条 heartbeat 完成样本分布如下：
+    - `parse_kind=JsonNoop`：`8753`（`小米30港元破位预警`）、`8755`（`全天原油价格3小时播报`）、`8758`（`TEM破位预警`）、`8762`（`ASTS 重大异动心跳监控`）、`8763`（`Monitor_Watchlist_11`）、`8764`（`持仓重大事件心跳检测`）
+    - `parse_kind=Empty`：`8754`（`TEM大事件心跳监控`）、`8756`（`RKLB异动监控`）、`8757`（`小米破位预警`）、`8759`（`ORCL 大事件监控`）、`8760`（`CAI破位预警`）、`8761`（`Cerebras IPO与业务进展心跳监控`）
+  - `data/runtime/logs/sidecar.log` 证明这些 `Empty` 样本仍是 `raw_chars=0` 的空返回却被当成合法 `noop`：
+    - `12:30:35.790` `Monitor_Watchlist_11`：`parse_kind=Empty raw_preview=""`
+    - `12:30:47.775` `Cerebras IPO与业务进展心跳监控`：`parse_kind=Empty raw_preview=""`
+    - `12:30:53.087` `小米破位预警`：`parse_kind=Empty raw_preview=""`
+    - `13:00:27.575` `RKLB异动监控`：`parse_kind=Empty raw_preview=""`
+    - `13:00:34.839` `ORCL 大事件监控`：`parse_kind=Empty raw_preview=""`
+    - `13:00:37.808` `CAI破位预警`：`parse_kind=Empty raw_preview=""`
+    - `13:00:57.038` `Cerebras IPO与业务进展心跳监控`：`parse_kind=Empty raw_preview=""`
+  - `12:30:59.969` 的 `run_id=8739` 虽然成功触发并发送 ASTS 提醒，但这只说明单条触发型样本可送达；同一小时 22 条未触发 heartbeat 仍靠 `JsonNoop` 或空输出兜底，没有恢复成稳定单一契约形态。
+  - 结论：到 `2026-04-28 13:01` 为止，本单仍稳定活跃；最新一小时只是从 `12:00` 的 `JsonNoop / Empty / JsonEmptyStatus` 混跑收敛到 `JsonNoop / Empty` 混跑，但空字符串仍被吞成 `noop`，状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 12:00` 最近一小时真实窗口确认这条缺陷仍未收口，而且 `parse_kind` 只是从大面积 `Empty` 漂到 `JsonNoop / Empty / JsonEmptyStatus` 混跑，并未恢复成稳定健康态：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`11:30` 与 `12:00` 两个窗口的 heartbeat 样本仍全部落成 `noop + skipped_noop + delivered=0`，没有任何一条进入明确 `triggered/sent` 或稳定单一契约形态。
+  - `12:00` 窗口 12 条 heartbeat 完成样本分布如下：
+    - `parse_kind=JsonNoop`：`8704`（`小米30港元破位预警`）、`8706`（`TEM破位预警`）、`8709`（`小米破位预警`）、`8711`（`RKLB异动监控`）、`8713`（`CAI破位预警`）、`8714`（`Monitor_Watchlist_11`）、`8715`（`ORCL 大事件监控`）
+    - `parse_kind=Empty`：`8705`（`TEM大事件心跳监控`）、`8707`（`ASTS 重大异动心跳监控`）、`8710`（`全天原油价格3小时播报`）、`8712`（`持仓重大事件心跳检测`）
+    - `parse_kind=JsonEmptyStatus`：`8708`（`Cerebras IPO与业务进展心跳监控`），`raw_preview="{}"`
+  - `data/runtime/logs/sidecar.log` 与 `cron_job_runs.detail_json` 证明这些样本仍不是统一健康输出：
+    - `12:00:25-12:01:15` 的 12 条 heartbeat 全部以 `message_send_status=skipped_noop` 收口，但其中 4 条 `raw_chars=0`、1 条 `raw_preview="{}"`，说明空返回和缺字段 JSON 仍被当作合法 `noop`
+    - `12:00:36.003` `全天原油价格3小时播报`：`parse_kind=Empty raw_preview=""`
+    - `12:00:54.484` `持仓重大事件心跳检测`：`parse_kind=Empty raw_preview=""`
+    - `12:00:32.353` `Cerebras IPO与业务进展心跳监控`：`parse_kind=JsonEmptyStatus raw_preview="{}"`
+  - 结论：到 `2026-04-28 12:01` 为止，本单仍稳定活跃；坏态虽然比 `11:00` 窗口更偏向 `JsonNoop`，但空字符串与空对象仍被吞成 `noop`，说明 heartbeat 状态契约仍在漂移，状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 11:00` 最近一小时真实窗口确认这条缺陷仍未收口，而且坏态又从 `PlainTextSuppressed / JsonEmptyStatus / ContextOverflowNoop` 漂到 `Empty` 空输出：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`10:30` 到 `11:01` 共 23 条 heartbeat 完成样本；其中 `10:30` 窗口另有 8 条 provider 反序列化 `400` 失败，已拆到独立缺陷 [`scheduler_heartbeat_deepseek_deserialize_400_failures.md`](./scheduler_heartbeat_deepseek_deserialize_400_failures.md) 跟踪。
+  - 对本单仍相关的坏态看，`11:00` 窗口 12 条 heartbeat 已全部切到 `moonshotai/kimi-k2.5`，但仍没有恢复成稳定健康态：
+    - `parse_kind=JsonNoop`：`8656`（`小米30港元破位预警`）、`8662`（`全天原油价格3小时播报`）、`8663`（`TEM破位预警`）、`8666`（`TEM大事件心跳监控`）
+    - `parse_kind=Empty`：`8655`（`CAI破位预警`）、`8657`（`ASTS 重大异动心跳监控`）、`8658`（`小米破位预警`）、`8659`（`ORCL 大事件监控`）、`8660`（`Cerebras IPO与业务进展心跳监控`）、`8661`（`RKLB异动监控`）、`8664`（`持仓重大事件心跳检测`）、`8665`（`Monitor_Watchlist_11`）
+  - `data/runtime/logs/sidecar.log` 证明这批 `Empty` 不是合法 `noop`，而是 `raw_chars=0` 的空返回却仍被当成 `noop + skipped_noop`：
+    - `11:00:12.512` `CAI破位预警`：`parse_kind=Empty raw_preview=""`
+    - `11:00:22.156` `ASTS 重大异动心跳监控`：`parse_kind=Empty raw_preview=""`
+    - `11:00:22.158` `小米破位预警`：`parse_kind=Empty raw_preview=""`
+    - `11:00:27.698` `ORCL 大事件监控`：`parse_kind=Empty raw_preview=""`
+    - `11:00:28.582` `Cerebras IPO与业务进展心跳监控`：`parse_kind=Empty raw_preview=""`
+    - `11:00:30.467` `RKLB异动监控`：`parse_kind=Empty raw_preview=""`
+    - `11:00:51.112` `持仓重大事件心跳检测`：`parse_kind=Empty raw_preview=""`
+    - `11:01:18.531` `Monitor_Watchlist_11`：`parse_kind=Empty raw_preview=""`
+  - 结论：到 `2026-04-28 11:01` 为止，本单仍稳定活跃；虽然 `11:00` 窗口不再是 10:00 的自然语言坏态，但空字符串被吞成 `noop` 仍属于同一 heartbeat 状态契约退化，状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 10:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且坏态进一步漂移到 `ContextOverflowNoop` 与自然语言 `noop` 混合：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`09:30` 与 `10:00` 两个窗口合计共有 22 条 heartbeat 完成样本，仍然没有任何一条恢复成合法单段 JSON。
+  - `09:30` 窗口：
+    - `execution_failed + skipped_error + delivered=0`：`8589`（`小米30港元破位预警`）、`8591`（`小米破位预警`）、`8592`（`ORCL 大事件监控`）、`8593`（`ASTS 重大异动心跳监控`）、`8594`（`RKLB异动监控`）、`8596`（`Monitor_Watchlist_11`）
+    - `noop + skipped_noop + delivered=0`：`8587`（`全天原油价格3小时播报`）、`8588`（`CAI破位预警`）、`8590`（`TEM破位预警`）、`8595`（`TEM大事件心跳监控`）、`8597`（`持仓重大事件心跳检测`）
+  - `10:00` 窗口：
+    - `execution_failed + skipped_error + delivered=0`：`8610`（`全天原油价格3小时播报`）、`8611`（`小米30港元破位预警`）、`8612`（`小米破位预警`）、`8613`（`TEM破位预警`）、`8616`（`TEM大事件心跳监控`）、`8619`（`ASTS 重大异动心跳监控`）、`8620`（`Monitor_Watchlist_11`）
+    - `noop + skipped_noop + delivered=0`：`8614`（`CAI破位预警`）、`8615`（`ORCL 大事件监控`）、`8617`（`RKLB异动监控`）、`8618`（`持仓重大事件心跳检测`）
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧不是契约要求的单段 JSON，而且坏态继续扩散：
+    - `10:00:11.034` `小米30港元破位预警`：`parse_kind=PlainTextSuppressed`，`<think>` 后直接输出 `noop`
+    - `10:00:12.939` `小米破位预警`：`parse_kind=PlainTextSuppressed`，直接输出“当前关键数据未完成校验，无法给出精确结论”
+    - `10:00:13.167` `TEM破位预警`：`parse_kind=PlainTextSuppressed`，输出英文自然语言判定“不触发”
+    - `10:00:13.446` `CAI破位预警`：`parse_kind=JsonEmptyStatus`
+    - `10:00:21.591` `ORCL 大事件监控`：`parse_kind=ContextOverflowNoop`，上游直接报 `context window exceeds limit (2013)` 后被当成 `noop`
+    - `10:00:21.800` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`
+    - `10:00:23.201` `RKLB异动监控`：`parse_kind=JsonEmptyStatus`
+    - `10:00:31.856` `持仓重大事件心跳检测`：`parse_kind=ContextOverflowNoop`，同样以 `context window exceeds limit (2013)` 收口为伪 `noop`
+    - `10:00:33.144` `ASTS 重大异动心跳监控`：`parse_kind=PlainTextSuppressed`
+    - `10:00:43.428` `Monitor_Watchlist_11`：`parse_kind=PlainTextSuppressed`
+  - 同一时间窗并非 scheduler 全局停摆：`run_id=8598`（`每日美股降息概率推送`）在 `2026-04-28T09:31:29.956753+08:00` 仍成功送达 `completed + sent + delivered=1`。
+  - 结论：到 `2026-04-28 10:03` 为止，这条缺陷仍稳定在线，且最新整点窗口已经从“`PlainTextSuppressed` / `JsonEmptyStatus` 摆动”继续恶化为“结构化坏态 + `ContextOverflowNoop` 混合漂移”；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 09:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且最新整点窗口仍没有任何一条 heartbeat 恢复成合法单段 JSON：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`09:00` 窗口共有 11 条 heartbeat 完成样本：
+    - `execution_failed + skipped_error + delivered=0`：`8561`（`ORCL 大事件监控`）、`8562`（`TEM大事件心跳监控`）、`8563`（`TEM破位预警`）、`8565`（`小米30港元破位预警`）、`8567`（`RKLB异动监控`）、`8568`（`全天原油价格3小时播报`）、`8569`（`Monitor_Watchlist_11`）、`8570`（`ASTS 重大异动心跳监控`）、`8571`（`持仓重大事件心跳检测`）
+    - `noop + skipped_noop + delivered=0`：`8564`（`CAI破位预警`）、`8566`（`小米破位预警`）
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧不是契约要求的单段 JSON，而且坏态继续在多种形态间漂移：
+    - `09:00:12.107` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`，输出 `<think>...</think>` 后包裹 fenced ```json``` 结果
+    - `09:00:13.545` `TEM破位预警`：`parse_kind=PlainTextSuppressed`，输出 `<think>...</think>\n\nnoop`
+    - `09:00:14.413` `CAI破位预警`：`parse_kind=JsonEmptyStatus`，在 `<think>` 后再吐 `{"message":"noop"}` 风格坏态
+    - `09:00:16.135` `小米30港元破位预警`：`parse_kind=PlainTextSuppressed`，把“静默，无需提醒”写成正文
+    - `09:00:16.850` `小米破位预警`：`parse_kind=JsonEmptyStatus`
+    - `09:00:42.346` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续输出跨持仓长篇自然语言综述
+  - 同一 `09:00` 窗口并非 scheduler 全局停摆：`run_id=8572`、`8574`、`8575` 三条非 heartbeat 定时任务都在 `09:01` 落成 `completed + sent + delivered=1`。
+  - 结论：到 `2026-04-28 09:02` 为止，本缺陷仍稳定在线，而且最新整点窗口已经进一步恶化为“9 条显式失败 + 2 条伪 `noop`”；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 08:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且最新整点窗口仍没有任何一条 heartbeat 恢复成合法单段 JSON：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`08:00` 窗口共有 11 条 heartbeat 完成样本：
+    - `execution_failed + skipped_error + delivered=0`：`8496`（`小米30港元破位预警`）、`8497`（`Monitor_Watchlist_11`）、`8498`（`全天原油价格3小时播报`）、`8499`（`TEM破位预警`）、`8503`（`小米破位预警`）、`8506`（`持仓重大事件心跳检测`）
+    - `noop + skipped_noop + delivered=0`：`8500`（`TEM大事件心跳监控`）、`8501`（`CAI破位预警`）、`8502`（`ASTS 重大异动心跳监控`）、`8504`（`RKLB异动监控`）、`8505`（`ORCL 大事件监控`）
+  - `data/runtime/logs/sidecar.log` 证明上述样本仍不是契约要求的单段 JSON，而且坏态继续在多种形态间漂移：
+    - `08:00:07.566` `全天原油价格3小时播报`：`parse_kind=JsonEmptyStatus`
+    - `08:00:13.914` `CAI破位预警`：`parse_kind=PlainTextSuppressed`
+    - `08:00:31.168` `RKLB异动监控`：`parse_kind=JsonEmptyStatus`
+    - `08:00:31.769` `ORCL 大事件监控`：`parse_kind=JsonEmptyStatus`
+    - `08:00:34.024` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`
+    - `08:00:42.693` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`
+  - 同一 `08:00` 窗口并非 scheduler 或 Feishu 全局中断：`run_id=8507`（`每日美股收盘与持仓早报`）已在 `2026-04-28T08:02:34.000419+08:00` 落成 `completed + sent + delivered=1`。
+  - 结论：到 `2026-04-28 08:04` 为止，本缺陷仍稳定在线；最新整点窗口继续维持“6 条显式失败 + 5 条伪 `noop`”的混合坏态，状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 07:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 `06:30` 到 `07:00` 仍没有任何一条 heartbeat 恢复成合法单段 JSON：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`06:30` 窗口共有 11 条 heartbeat 完成样本，其中 `8433`（`TEM大事件心跳监控`）、`8434`（`Monitor_Watchlist_11`）、`8435`（`ORCL 大事件监控`）、`8436`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`，其余 7 条仍落成 `noop + skipped_noop + delivered=0`。
+  - 同库 `07:00` 窗口共有 11 条 heartbeat 完成样本，再次漂回“7 败 4 伪 `noop`”：
+    - `8450`（`小米30港元破位预警`）、`8451`（`CAI破位预警`）、`8452`（`TEM破位预警`）、`8454`（`Monitor_Watchlist_11`）、`8455`（`TEM大事件心跳监控`）、`8457`（`ORCL 大事件监控`）、`8458`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`
+    - `8448`（`全天原油价格3小时播报`）、`8449`（`小米破位预警`）、`8453`（`RKLB异动监控`）、`8456`（`ASTS 重大异动心跳监控`）落成 `noop + skipped_noop + delivered=0`
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧不是契约要求的单段 JSON，而且坏态枚举还在扩散：
+    - `06:30:08.606` `TEM破位预警`：`parse_kind=PlainTextSuppressed`，输出 `<think>...</think>\n\nnoop`
+    - `06:30:09.899` `CAI破位预警`：`parse_kind=JsonNoop`，把价格解释包在 `<think>` 后再输出结构化对象
+    - `06:30:14.069` `ASTS 重大异动心跳监控`：`parse_kind=PlainTextSuppressed`，继续整段外溢价格与旧新闻分析
+    - `06:30:23.973` `Monitor_Watchlist_11`：`parse_kind=PlainTextSuppressed`，逐 ticker 检查过程继续外溢
+    - `06:30:27.305` `ORCL 大事件监控`：`parse_kind=JsonMalformed`，日志同时记录 `malformed heartbeat json suppressed` 与 `parse failure escalated`
+    - `07:00:08.622` `小米破位预警`：`parse_kind=JsonEmptyStatus`，坏态退化成 `<think>...</think>` 后接 fenced ```json``` 块
+    - `07:00:11.947` `CAI破位预警`：`parse_kind=PlainTextSuppressed`，输出中文说明“当前价 $19.93，未跌破 52 周低点...”
+    - `07:00:19.728` `TEM破位预警`：`parse_kind=PlainTextSuppressed`，直接输出“**结论：未触发。**”
+    - `07:00:23.190` `RKLB异动监控`：`parse_kind=JsonEmptyStatus`，继续把大段新闻检查总结包在 `<think>` 后
+    - `07:00:24.876` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`，仅返回 `<think>\nNoop - 正常心跳探针。\n</think>\n\nnoop`
+    - `07:00:29.298` `ASTS 重大异动心跳监控`：`parse_kind=JsonEmptyStatus`
+    - `07:00:40.157` `ORCL 大事件监控`：`parse_kind=PlainTextSuppressed`，输出 3.6k 字分析正文后才尝试收口
+    - `07:00:40.539` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续把跨持仓新闻综述写成自由文本
+  - 同窗 `06:30:13-06:30:14` 再次出现 4 个 Tavily key 全部 usage limit / 鉴权拒绝，但工具层仍记录 `tool_execute_success name=web_search`，说明外部检索降级仍在持续放大这条公共结构化契约缺陷。
+  - 同窗没有新增 direct / Web 主链路成功或失败会话落库，最近一小时新增异常仍集中在 heartbeat 公共结构化契约；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 06:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 05:30 的坏态在 06:00 进一步向“显式失败”漂移：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`05:30` 窗口共有 11 条 heartbeat 完成样本，其中 `8385`（`小米破位预警`）、`8389`（`Monitor_Watchlist_11`）、`8391`（`ORCL 大事件监控`）、`8404`（`小米30港元破位预警`）落成 `execution_failed + skipped_error + delivered=0`，其余 7 条仍落成 `noop + skipped_noop + delivered=0`。
+  - 同库 `06:00` 窗口共有 11 条 heartbeat 完成样本，已恶化为“7 败 4 伪 `noop`”：
+    - `8404`（`小米30港元破位预警`）、`8405`（`CAI破位预警`）、`8406`（`TEM破位预警`）、`8407`（`小米破位预警`）、`8409`（`全天原油价格3小时播报`）、`8410`（`Monitor_Watchlist_11`）、`8414`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`
+    - `8408`（`ORCL 大事件监控`）、`8411`（`RKLB异动监控`）、`8412`（`TEM大事件心跳监控`）、`8413`（`ASTS 重大异动心跳监控`）落成 `noop + skipped_noop + delivered=0`
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧不是契约要求的单段 JSON：
+    - `06:00:19.564` 同窗 4 个 Tavily key 连续被 usage limit / quota 拒绝，日志明确记录 `Tavily 搜索当前不可用：已尝试 4 个 API Key，但都因额度或鉴权被拒绝`，但工具层仍回落为 `tool_execute_success name=web_search`
+    - `06:00:22.549` `小米破位预警`：`parse_kind=PlainTextSuppressed`，继续把阈值检查过程写成自然语言说明
+    - `06:00:23.487` `ORCL 大事件监控`：`parse_kind=JsonEmptyStatus`，仍把整段行情分析包在 `<think>` 后面
+    - `06:00:23.993` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，在搜索与行情链路不可用时输出整段“当前无法核验油价”的自由文本，而不是合法失败/`noop` JSON
+    - `06:00:25.575` `Monitor_Watchlist_11`：`parse_kind=PlainTextSuppressed`，批量 ticker 检查过程继续直接外溢
+    - `06:00:45.531` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续把跨持仓新闻扫描总结写成自由文本
+  - 同窗没有新增 direct / Web 主链路成功或失败会话落库，最近一小时新增异常仍集中在 heartbeat 公共结构化契约；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 05:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 `04:30` 与 `05:00` 两轮坏态都没有恢复出任何合法单段 JSON：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`04:30` 窗口 `run_id=8335-8345` 中，`8336`（`持仓重大事件心跳检测`）、`8337`（`小米30港元破位预警`）、`8338`（`TEM破位预警`）、`8340`（`小米破位预警`）、`8341`（`TEM大事件心跳监控`）、`8345`（`ASTS 重大异动心跳监控`）落成 `execution_failed + skipped_error + delivered=0`；`8335`（`全天原油价格3小时播报`）、`8339`（`CAI破位预警`）、`8342`（`RKLB异动监控`）、`8343`（`Monitor_Watchlist_11`）、`8344`（`ORCL 大事件监控`）落成 `noop + skipped_noop + delivered=0`。
+  - 同库 `05:00` 窗口 `run_id=8359-8369` 继续恶化为“8 败 2 伪 noop”：`8359`（`全天原油价格3小时播报`）、`8361`（`CAI破位预警`）、`8362`（`小米30港元破位预警`）、`8363`（`小米破位预警`）、`8364`（`RKLB异动监控`）、`8365`（`Monitor_Watchlist_11`）、`8366`（`ORCL 大事件监控`）、`8368`（`ASTS 重大异动心跳监控`）、`8369`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`；只有 `8360`（`TEM破位预警`）与 `8367`（`TEM大事件心跳监控`）保留 `noop + skipped_noop + delivered=0`。
+  - 同窗非 heartbeat scheduler 仍有正常完成样本，说明最近一小时没有新增“全局定时任务停摆”根因：
+    - `run_id=8346` `OWALERT_PostMarket` 落成 `completed + sent + delivered=1`
+    - `run_id=8370` `科技成长赛道大盘极值与情绪监控` 落成 `completed + sent + delivered=1`
+  - `data/runtime/logs/sidecar.log` 证明上述 heartbeat 样本依旧不是契约要求的单段 JSON：
+    - `04:30:05.505` `全天原油价格3小时播报`：`parse_kind=JsonEmptyStatus`，仍是 `<think>...</think>` 后接 `{"code":"noop","message":""}`。
+    - `04:30:16.183` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`，把“无触发”解释写成整段自然语言正文。
+    - `04:30:18.096` `RKLB异动监控`：`parse_kind=JsonEmptyStatus`，继续把新闻筛查总结包在 `<think>` 后再尝试收口。
+    - `04:30:29.069` `ASTS 重大异动心跳监控`：`parse_kind=PlainTextSuppressed`，继续输出整段价格与新闻分析。
+    - `05:00:07.514` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，再次把时间窗判断写成自然语言解释而非结构化状态。
+    - `05:00:10.814` `CAI破位预警`：`parse_kind=PlainTextSuppressed`，把“未跌破 52 周低点”的说明直接输出成可见正文。
+    - `05:00:15.648` `小米破位预警`：`parse_kind=PlainTextSuppressed`，最新一轮又把“港股行情空结果，无法验证阈值”写成自然语言 fallback，而不是合法失败/`noop` JSON。
+    - `05:00:20.428` `Monitor_Watchlist_11`：`parse_kind=PlainTextSuppressed`，批量 ticker 检查过程继续整段外溢。
+    - `05:00:23.338` `ORCL 大事件监控`：`parse_kind=PlainTextSuppressed`，正文直接出现“如果上一轮推送过了，今天就不应该再次推送”的自我犹豫推理。
+    - `05:00:23.938` `TEM大事件心跳监控`：`parse_kind=JsonEmptyStatus`，仍输出 `<think>...</think>` 后接 fenced/嵌套 JSON 坏态。
+    - `05:00:39.709` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续把跨持仓新闻扫描总结写成自由文本。
+  - 结论：到 `2026-04-28 05:00` 为止，这条缺陷仍稳定活跃，而且最近两轮已经回到“以显式失败为主、少量伪 `noop` 残留”的坏态；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 04:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 `03:30` 的坏态在 `04:00` 继续延续：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`03:30` 窗口 `run_id=8288-8298` 中，`8289`（`小米30港元破位预警`）、`8290`（`CAI破位预警`）、`8292`（`小米破位预警`）、`8294`（`ASTS 重大异动心跳监控`）、`8295`（`ORCL 大事件监控`）、`8297`（`持仓重大事件心跳检测`）、`8298`（`TEM大事件心跳监控`）落成 `execution_failed + skipped_error + delivered=0`；`8288`（`全天原油价格3小时播报`）、`8291`（`TEM破位预警`）、`8293`（`RKLB异动监控`）、`8296`（`Monitor_Watchlist_11`）落成 `noop + skipped_noop + delivered=0`。
+  - 同库 `04:00` 窗口 `run_id=8311-8321` 继续没有任何一条恢复成合法单段 JSON：`8311`（`全天原油价格3小时播报`）、`8312`（`TEM破位预警`）、`8313`（`CAI破位预警`）、`8317`（`Monitor_Watchlist_11`）、`8320`（`ASTS 重大异动心跳监控`）落成 `execution_failed + skipped_error + delivered=0`；`8314`（`小米破位预警`）、`8315`（`小米30港元破位预警`）、`8316`（`RKLB异动监控`）、`8318`（`TEM大事件心跳监控`）、`8319`（`ORCL 大事件监控`）、`8321`（`持仓重大事件心跳检测`）落成 `noop + skipped_noop + delivered=0`。
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧不是契约要求的单段 JSON：
+    - `03:30:24.737` `ORCL 大事件监控`：`parse_kind=PlainTextSuppressed`，继续把整段行情检查过程包在 `<think>` 后。
+    - `03:30:29.661` `Monitor_Watchlist_11`：`parse_kind=JsonEmptyStatus`，仍是 `<think>` 后接 fenced JSON。
+    - `03:30:35.441` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续输出整段持仓新闻扫描总结。
+    - `04:00:22.343` `RKLB异动监控`：`parse_kind=JsonEmptyStatus`，仍把行情分析写在 `<think>` 后再尝试收口。
+    - `04:00:25.478` `Monitor_Watchlist_11`：`parse_kind=PlainTextSuppressed`，批量 ticker 检查过程继续直接外溢为自然语言。
+    - `04:00:26.592` `TEM大事件心跳监控`：`parse_kind=JsonEmptyStatus`，仍输出 `<think>...</think>\n\n```json` 坏态。
+    - `04:00:32.717` `ASTS 重大异动心跳监控`：`parse_kind=PlainTextSuppressed`，继续把新闻摘要写成自由文本。
+    - `04:00:47.807` `持仓重大事件心跳检测`：`parse_kind=ContextOverflowNoop`，同一公共链路仍会在上下文超限时退化成静默 `noop`。
+  - 结论：到 `2026-04-28 04:00` 为止，这条缺陷仍稳定活跃，且最新两轮继续维持“显式失败 / 伪 noop / overflow noop”混合坏态；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 03:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 02:30 的坏态在 03:00 又完整延续了一轮：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`02:30` 窗口 `run_id=8244-8254` 中，只有 `8246`（`TEM破位预警`）、`8247`（`CAI破位预警`）、`8251`（`ORCL 大事件监控`）、`8252`（`Monitor_Watchlist_11`）、`8253`（`TEM大事件心跳监控`）落成 `noop + skipped_noop + delivered=0`；`8244`（`全天原油价格3小时播报`）、`8245`（`小米30港元破位预警`）、`8248`（`RKLB异动监控`）、`8249`（`ASTS 重大异动心跳监控`）、`8250`（`小米破位预警`）、`8254`（`持仓重大事件心跳检测`）全部落成 `execution_failed + skipped_error + delivered=0`。
+  - 同库 `03:00` 窗口 `run_id=8266-8276` 进一步恶化为“10 败 1 伪 noop”：只有 `8272`（`ORCL 大事件监控`）保留 `noop + skipped_noop + delivered=0`；`8266`（`CAI破位预警`）、`8267`（`TEM破位预警`）、`8268`（`全天原油价格3小时播报`）、`8269`（`小米30港元破位预警`）、`8270`（`小米破位预警`）、`8271`（`RKLB异动监控`）、`8273`（`Monitor_Watchlist_11`）、`8274`（`ASTS 重大异动心跳监控`）、`8275`（`TEM大事件心跳监控`）、`8276`（`持仓重大事件心跳检测`）全部落成 `execution_failed + skipped_error + delivered=0`。
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧没有恢复成合法结构化状态：
+    - `02:30:10.946` `CAI破位预警`：`parse_kind=JsonEmptyStatus`，仍把 “Current price ($20.045) is well above the 52-week low...” 包在 `<think>` 后，再以自然语言 `noop` 收口。
+    - `02:30:18.660` `ASTS 重大异动心跳监控`：`parse_kind=PlainTextSuppressed`，继续输出整段价格/时间戳分析，而不是单段 JSON。
+    - `02:30:57.830` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，仍把 ASTS/TEM/RKLB 等持仓监控总结写成自由文本。
+    - `03:00:16.079` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，在 Tavily 全量失效后直接输出“底层数据链路暂时阻断……本次播报终止。请稍后重试。”，但仍不是调度契约要求的结构化失败/`noop`。
+    - `03:00:17.120` `小米30港元破位预警`：`parse_kind=PlainTextSuppressed`，先在 `<think>` 中自行核对价格阈值，再返回自然语言“应保持静默”。
+    - `03:00:25.625` `ORCL 大事件监控`：`parse_kind=JsonEmptyStatus`，继续把长段估值/行情分析包在 `<think>` 后面。
+    - `03:00:56.086` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，最新一轮又把 `BlueBird 7 failure`、`FCC commercial authority granted` 等长段事件摘要直接写出。
+  - 同窗 Tavily 检索额度/鉴权拒绝继续并发加重退化：`03:00:13.772-03:00:16.923` 连续记录 4 个 key 全部被 usage limit / quota 拒绝，最终仍回落为 `tool_execute_success name=web_search`，随后 heartbeat 继续用自然语言 `noop` 或长段分析收口。
+  - 结论：到 `2026-04-28 03:00` 为止，本缺陷仍稳定活跃，而且最新窗口已从“显式失败 / 伪 noop 混合”继续恶化到 10 条显式失败、仅 1 条伪 `noop`；状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 02:00` 最近一小时真实窗口确认这条缺陷继续活跃，而且 `01:30`、`02:00` 两个窗口都没有恢复出任何合法单段 JSON：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`01:30` 窗口 `run_id=8200-8210` 中，只有 `8200`（`Monitor_Watchlist_11`）与 `8205`（`RKLB异动监控`）落成 `noop + skipped_noop + delivered=0`；`8201`（`小米30港元破位预警`）、`8202`（`CAI破位预警`）、`8203`（`TEM破位预警`）、`8204`（`小米破位预警`）、`8206`（`全天原油价格3小时播报`）、`8207`（`ASTS 重大异动心跳监控`）、`8208`（`TEM大事件心跳监控`）、`8209`（`持仓重大事件心跳检测`）、`8210`（`ORCL 大事件监控`）全部落成 `execution_failed + skipped_error + delivered=0`。
+  - 同库 `02:00` 窗口 `run_id=8222-8232` 继续是混合坏态：`8225`（`TEM破位预警`）、`8226`（`ORCL 大事件监控`）、`8228`（`CAI破位预警`）、`8232`（`ASTS 重大异动心跳监控`）落成 `noop + skipped_noop + delivered=0`；`8222`（`全天原油价格3小时播报`）、`8223`（`持仓重大事件心跳检测`）、`8224`（`小米30港元破位预警`）、`8227`（`小米破位预警`）、`8229`（`Monitor_Watchlist_11`）、`8230`（`RKLB异动监控`）、`8231`（`TEM大事件心跳监控`）落成 `execution_failed + skipped_error + delivered=0`。
+  - `data/runtime/logs/sidecar.log` 证明上述样本依旧没有恢复成合法结构化状态：
+    - `01:30:08.445` `Monitor_Watchlist_11`：`parse_kind=JsonEmptyStatus`，仍把“我需要批量拉 11 个 ticker 实时报价”的过程说明包在 `<think>` 后。
+    - `01:30:13.799` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，虽然只是“01:30 不在播报窗口，因此保持静默”，但输出仍是自然语言而不是契约 JSON。
+    - `01:30:39.504` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续输出整段“since last heartbeat”的新闻扫描总结。
+    - `02:00:07.339` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，本轮进一步退化成 `<think> Noop - session heartbeat check, no user query. </think>\n\nnoop`，把真实监控任务误写成“活性探针”。
+    - `02:00:15.999` `ORCL 大事件监控`：再次触发 `context window exceeds limit (2013)`，随后只落成 `transient_noop parse_kind=ContextOverflowNoop`。
+    - `02:00:41.590` `ASTS 重大异动心跳监控`：`parse_kind=JsonEmptyStatus`，直接把 “Web search is unavailable. Let me work with what I have...” 包进 `<think>` 后再给 fenced JSON。
+  - 同窗 Tavily 检索额度耗尽仍在并发加重质量退化：`01:30:14-01:30:17` 与 `02:00:34.526` 都再次记录 `Tavily 搜索当前不可用：已尝试 4 个 API Key，但都因额度或鉴权被拒绝`，但 heartbeat 仍继续用非结构化自然语言 / fenced JSON 收口，而不是回到统一契约。
+  - 结论：到 `2026-04-28 02:00` 为止，本缺陷仍稳定活跃，并新增了“把监控任务误判成 liveness probe”的质量坏态；但它仍属于同一 heartbeat 公共结构化契约失效，而不是新的独立根因，因此状态维持 `Fixing`、严重等级维持 `P2`。
+
+- `2026-04-28 01:00` 最近一小时真实窗口确认这条缺陷仍未止血，而且 `00:00` 的坏态在下一轮继续原样延续：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`01:00` 窗口最新 8 条 heartbeat 样本里，`run_id=8181`（`小米破位预警`）与 `8184`（`ORCL 大事件监控`）落成 `noop + skipped_noop + delivered=0`；`8182`（`小米30港元破位预警`）、`8183`（`全天原油价格3小时播报`）、`8185`（`Monitor_Watchlist_11`）、`8186`（`RKLB异动监控`）、`8187`（`TEM大事件心跳监控`）落成 `execution_failed + skipped_error + delivered=0`；`8188`（`ASTS 重大异动心跳监控`）继续是 `noop + skipped_noop + delivered=0`。
+  - `data/runtime/logs/sidecar.log` 证明这些样本依旧没有恢复成调度契约要求的单段 JSON：
+    - `01:00:10.058` `TEM破位预警`：`parse_kind=PlainTextSuppressed`，正文仍是 `<think>` 后接 `**状态：noop**`。
+    - `01:00:12.337` `CAI破位预警`：`parse_kind=PlainTextSuppressed`，直接输出“当前价 $20.29……条件未触发，返回 noop”。
+    - `01:00:12.526` `小米破位预警`：`parse_kind=JsonEmptyStatus`，继续把 fenced JSON 包在 `<think>` 之后。
+    - `01:00:21.926` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，在 Tavily 4 个 key 全部额度拒绝后仍输出“近期上涨主因未完成校验，以下为框架推演：OPEC+ 减产延续、地缘风险升温……”。
+    - `01:00:23.788` `ORCL 大事件监控`：`parse_kind=JsonEmptyStatus`，仍把时间戳换算过程和长段自然语言分析写进 `raw_preview`。
+    - `01:00:27.413` `TEM大事件心跳监控`、`01:00:28.870` `ASTS 重大异动心跳监控`：分别继续落在 `PlainTextSuppressed` / `JsonEmptyStatus`。
+  - 同时，`data/runtime/logs/sidecar.log` 显示 `00:36`、`00:39`、`00:45` 至少 3 条 Feishu 直聊已成功 `session.persist_assistant + reply.send`；但 `data/sessions.sqlite3` 的 `sessions/session_messages` 最新时间仍停在 `2026-04-27 16:54:20+08:00`。这说明本轮不能再把“sqlite 中没有新直聊会话”简单视为业务安静，存在并行的会话镜像停更缺陷，详见 [`sessions_sqlite_mirror_stalled_after_successful_direct_replies.md`](./sessions_sqlite_mirror_stalled_after_successful_direct_replies.md)。
+  - 结论：到 `2026-04-28 01:00` 为止，本缺陷仍稳定活跃，且最新窗口继续维持“显式失败 / 伪 noop”混合坏态；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-28 00:00` 最近一小时真实窗口确认这条缺陷跨日后仍未止血，而且坏态继续维持“多数显式失败、少数伪 `noop`”的混合形态：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`00:00` 窗口 11 条 heartbeat 已结束样本里，`run_id=8131`（`小米30港元破位预警`）、`8132`（`CAI破位预警`）、`8134`（`小米破位预警`）、`8135`（`Monitor_Watchlist_11`）、`8136`（`ASTS 重大异动心跳监控`）、`8137`（`TEM大事件心跳监控`）、`8138`（`ORCL 大事件监控`）、`8140`（`RKLB异动监控`）、`8141`（`持仓重大事件心跳检测`）都落成 `execution_failed + skipped_error + delivered=0`，错误统一是 `heartbeat 输出不是结构化 JSON，任务已标记失败`。
+  - 同窗只有 `run_id=8133`（`TEM破位预警`）与 `8139`（`全天原油价格3小时播报`）保留 `noop + skipped_noop + delivered=0`；说明最新窗口仍不是统一安全静默，而是“显式失败 / 伪 noop”并存。
+  - `data/runtime/logs/sidecar.log` 与 `cron_job_runs.detail_json` 证明这些失败样本依旧主要是 `<think>` 包裹的自然语言或 fenced JSON，而不是真正满足契约的单段结构化状态：
+    - `00:00:11.660` `小米30港元破位预警`：`parse_kind=PlainTextSuppressed`，正文仍是“当前价格 31.1 港元 > 30，不触发任何提醒”后接 `noop`。
+    - `00:00:11.918` `CAI破位预警`：`parse_kind=PlainTextSuppressed`，直接输出“无操作（未触发）”。
+    - `00:00:16.336` `TEM破位预警`：`parse_kind=JsonEmptyStatus`，虽然尝试返回 JSON，但仍被 `<think>` 包裹且不是调度契约要求的首字符即 `{` 单段状态。
+    - `00:00:32.921` `TEM大事件心跳监控`：`parse_kind=PlainTextSuppressed`，还在错误解读 quote 时间戳，`raw_preview` 明写 `1777305608 ... approximately January 6, 2026`，随后继续输出长段自然语言分析。
+    - `00:00:35.496` `全天原油价格3小时播报`：`parse_kind=JsonEmptyStatus`，搜索不可用时仍试图输出 fenced JSON 播报，只保留 WTI、缺少 Brent，并以“现在输出最终的JSON格式播报”收尾。
+    - `00:00:48.007` `持仓重大事件心跳检测`：`parse_kind=PlainTextSuppressed`，继续把 ASTS/RKLB/TEM/ORCL 的整段监控总结写进 `<think>` 后被吞掉。
+  - 同窗普通 scheduler 未整体故障：`run_id=8142`（`TEM 每日动态监控`）落成 `noop + skipped_noop`，`run_id=8143`（`AAOI 每日动态监控`）落成 `completed + sent + delivered=1`。说明跨日后的主问题仍集中在 heartbeat 公共 JSON / 状态契约，而不是调度整体停摆。
+- 结论：到 `2026-04-28 00:02` 为止，本缺陷仍稳定活跃，且最新窗口新增了“错误换算时间戳后继续输出自然语言分析”的坏态，但仍属于同一 heartbeat 结构化收口缺陷，而不是新的独立根因；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 23:00` 最近一小时真实窗口确认这条缺陷仍未止血，而且最新窗口的“坏输出”进一步收敛成被静默吞掉的非结构化 `noop` / JSON 代码块：
+  - `data/runtime/logs/sidecar.log` 显示，`23:00` 窗口 11 条 heartbeat 样本全部 `run_finish success=true`，但 `parse_kind` 仍全部落在 `PlainTextSuppressed` 或 `JsonEmptyStatus`，没有任何一条恢复成“首字符即 { 的单段 JSON”。
+  - 代表样本：
+    - `23:00:09.873` `全天原油价格3小时播报`：`parse_kind=PlainTextSuppressed`，原文写明“23 点不在 [0,3,6,9,12,15,18,21]，应保持静默”，但返回体仍是 `<think> ... </think>` 加 `` `noop` ``。
+    - `23:00:10.552` `小米30港元破位预警`：`parse_kind=PlainTextSuppressed`，直接输出“31.1 港元，高于 30 港元触发线，本轮无需提醒”。
+    - `23:00:23.261` `小米破位预警`：`parse_kind=JsonEmptyStatus`，即使包了一段 ```json``` 代码块，正文仍只是“数据链路阻断，无法获取实时行情”之类的自然语言说明，而非调度契约要求的结构化状态。
+    - `23:00:25.711` `ORCL 大事件监控`、`23:00:33.294` `Monitor_Watchlist_11`、`23:00:42.574` `持仓重大事件心跳检测`、`23:01:05.801` `TEM大事件心跳监控` 都继续把长段逐项分析写进 `<think>` 后再被收口。
+  - 同窗未见新的 direct / Web 主链路故障；最新直聊 `Actor_feishu__direct__ou_5f2ccd43e67b89664af3a72e13f9d48773` 仍在 `23:01:16` 正常完成并送达，说明问题继续局限在 heartbeat 公共 JSON / 状态契约。
+- 结论：到 `2026-04-27 23:01` 为止，本缺陷仍稳定活跃，且最新窗口说明模型现在会把“未触发”解释包装成 plain text、反引号 `noop` 或 fenced JSON 代码块后被静默吞掉；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 22:00` 最近一小时真实窗口确认这条缺陷仍未止血，而且 `21:30` 的混合坏态到 `22:00` 继续原样延续：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`22:00` 窗口里 `run_id=8036`（`TEM破位预警`）、`8037`（`CAI破位预警`）、`8039`（`小米破位预警`）、`8041`（`全天原油价格3小时播报`）、`8043`（`TEM大事件心跳监控`）、`8044`（`ORCL 大事件监控`）、`8046`（`持仓重大事件心跳检测`）继续落成 `execution_failed + skipped_error + delivered=0`。
+  - 同窗只有 `run_id=8040`（`RKLB异动监控`）、`8042`（`Monitor_Watchlist_11`）、`8045`（`ASTS 重大异动心跳监控`）保留 `noop + skipped_noop + delivered=0`；说明最新窗口仍然不是统一安全静默，而是“多数显式失败、少数伪 noop”并存。
+  - `data/runtime/logs/sidecar.log` 证明这些显式失败样本依旧主要是非结构化 noop 或自然语言总结，而不是真正的业务触发失败：
+    - `22:00:11.816` `CAI破位预警` 的 `raw_preview` 直接写出“当前价格 $20.655 远高于 $16.28……因此应该返回 noop - 条件未触发”。
+    - `22:00:15.957` `小米破位预警` 的 `raw_preview` 改成“已过港股交易时段、数据链路暂时阻断，请稍后核查”，但仍被统一收口成 `heartbeat 输出不是结构化 JSON`。
+    - `22:00:19.912` `全天原油价格3小时播报` 继续输出完整价格播报与未独立核验的地缘归因，再被落成 `execution_failed + skipped_error`。
+    - `22:00:33.009` `TEM大事件心跳监控` 与 `22:00:34.388` `ORCL 大事件监控` 都把“未触发”的长段自然语言分析写在 `<think>` 后，随后被记成显式失败。
+    - `22:00:57.863` `持仓重大事件心跳检测` 仍把 ASTS / BlueBird 7 / FCC approval 的长段监控总结写成 `PlainTextSuppressed`，最终同样没有送达。
+  - 同窗 `22:00:21-22:00:35` 还再次连续出现 Tavily 4 个 key 全部额度/鉴权拒绝，但 `web_search` 仍回落成 `tool_execute_success`；同时 `22:00:59-22:02:16` 的最新 Feishu 直聊 `分析qs` 正常完成并送达，说明本轮没有形成新的独立直聊故障，主问题仍集中在 heartbeat 公共 JSON / 状态契约。
+- 结论：到 `2026-04-27 22:02` 为止，本缺陷仍稳定活跃，且最近两个窗口都维持“多数显式失败 + 少数伪 noop”的同型坏态；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 21:00` 最近一小时真实窗口确认这条缺陷仍未止血，而且 20:30 的坏态又继续漂到 21:00：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`20:30` 窗口已有 `run_id=7957/7959/7961/7962` 等 heartbeat 落成 `execution_failed + skipped_error + delivered=0`；到 `21:00` 窗口又出现 `run_id=7980`（`持仓重大事件心跳检测`）、`7981`（`TEM破位预警`）、`7984`（`小米破位预警`）、`7985`（`Monitor_Watchlist_11`）、`7988`（`全天原油价格3小时播报`）、`7990`（`TEM大事件心跳监控`）继续落成 `execution_failed + skipped_error + delivered=0`。
+  - 同窗只有 `run_id=7982`（`小米30港元破位预警`）、`7983`（`CAI破位预警`）、`7986`（`ASTS 重大异动心跳监控`）、`7987`（`RKLB异动监控`）、`7989`（`ORCL 大事件监控`）保留 `noop + skipped_noop + delivered=0`；说明最新窗口依旧是“部分显式失败、部分伪 noop”混跑，而不是恢复到统一安全静默。
+  - `data/runtime/logs/sidecar.log` / `cron_job_runs.detail_json` 证明这些显式失败样本大多仍是非结构化 noop 或自然语言正文被错误收口：
+    - `run_id=7980` `raw_preview` 直接写“系统运行正常，当前时间 2026-04-27 21:00 北京时间。等待用户指令或市场事件触发。”
+    - `run_id=7981` `raw_preview` 写“当前价高于触发价，条件未触发，本轮应返回 noop。”
+    - `run_id=7984` `raw_preview` 写“数据源暂时不可用，因此无法验证价格。”
+    - `run_id=7988` `raw_preview` 甚至输出完整的 `【原油行情播报】2026年4月27日 21:00（北京时间）...`
+  - 同一 `21:00-21:02` 窗口普通 Feishu scheduler 另有多条常规定时任务因为 `codex acp prompt ended before tool completion` 失败，但 heartbeat 样本的坏态仍集中在 JSON / 状态契约漂移，说明这条缺陷并没有被普通 scheduler 的新故障掩盖掉。
+- 结论：到 `2026-04-27 21:02` 为止，本缺陷仍稳定活跃，且最新窗口继续把“未触发 / 应静默 / 无法核验 / 实际播报正文”混收口为 `skipped_error` 或伪 `noop`；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 20:00` 最近一小时真实窗口确认这条缺陷仍在来回漂移，而且 19:30 的短暂缓和并没有形成稳定止血：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`19:30` 窗口共有 11 条 heartbeat 完成样本；其中 `run_id=7902`（`全天原油价格3小时播报`）与 `7906`（`小米破位预警`）落成 `execution_failed + skipped_error + delivered=0`，其余 `7901/7903/7904/7905/7907/7908/7909/7910/7911` 都是 `noop + skipped_noop + delivered=0`。
+  - 但 `20:00` 窗口立即又回落为“多数静默失败、少数伪 noop”：`run_id=7925`（`全天原油价格3小时播报`）、`7926`（`CAI破位预警`）、`7927`（`TEM破位预警`）、`7929`（`小米30港元破位预警`）、`7930`（`ASTS 重大异动心跳监控`）、`7933`（`RKLB异动监控`）、`7935`（`持仓重大事件心跳检测`）全部落成 `execution_failed + skipped_error + delivered=0`；只有 `7928`（`TEM大事件心跳监控`）、`7932`（`Monitor_Watchlist_11`）、`7934`（`ORCL 大事件监控`）保留 `noop + skipped_noop + delivered=0`。
+  - `data/runtime/logs/sidecar.log` 证明这些 `execution_failed` 依旧不是用户条件真正触发后的业务失败，而是非结构化 noop 被不同分支吞掉：`20:00:06` `全天原油价格3小时播报` 的 `raw_preview` 明确写“20 点不在 [0,3,6,9,12,15,18,21]，应保持静默”；`20:00:09` 的 `CAI破位预警` 与 `TEM破位预警` 都直接输出“条件未触发，本轮无需动作”；`20:00:55` 的 `持仓重大事件心跳检测` 则继续写出长段自然语言监控总结。
+  - 与此同时，普通调度链路并未整体宕掉：同一 `20:00-20:01` 窗口里 `run_id=7937`（`美股盘前与持仓新闻综述`）仍成功落成 `completed + sent + delivered=1`，说明最新异常仍集中在 heartbeat 公共 JSON / 状态契约。
+- 结论：到 `2026-04-27 20:01` 为止，本缺陷仍在“少数显式失败 + 大量伪 noop”之间摆动；`19:30` 的短暂回暖没有形成稳定恢复，状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 19:00` 最近一小时真实窗口确认这条缺陷仍在“静默失败 / 伪 noop / 误发失败提示”之间来回漂移，没有形成稳定止血：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示，`17:30` 窗口里 `run_id=7823`（`TEM大事件心跳监控`）仍是 `execution_failed + sent + delivered=1`，用户会收到“模型没有按要求返回结构化检查结果”的失败提示。
+  - 但同一任务族在 `18:03` 窗口又全量漂回 `noop + skipped_noop + delivered=0`：`run_id=7835-7845` 覆盖 `持仓重大事件心跳检测`、`小米30港元破位预警`、`CAI破位预警`、`TEM破位预警`、`小米破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`全天原油价格3小时播报`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`，台账看起来像“全部正常静默”。
+  - `sidecar.log` 证明这些 `18:03` 的 `noop` 并不可靠：`18:03:04` `持仓重大事件心跳检测` 的原始输出仍是 `<think> ... noop`，`18:03:23` `全天原油价格3小时播报` 的原始输出甚至是“已核验价格、原因未核验”的自然语言播报正文，但数据库最终都被记成 `noop + skipped_noop`。
+  - `18:30` 窗口又回落到混合静默失败：`run_id=7857`（`小米30港元破位预警`）、`7858`（`CAI破位预警`）、`7859`（`全天原油价格3小时播报`）、`7862`（`Monitor_Watchlist_11`）、`7864`（`TEM大事件心跳监控`）、`7865`（`ORCL 大事件监控`）、`7867`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`；`7860`（`TEM破位预警`）、`7861`（`RKLB异动监控`）、`7863`（`小米破位预警`）、`7866`（`ASTS 重大异动心跳监控`）则继续伪装成 `noop + skipped_noop`。
+  - `19:00` 窗口再次重复同类坏态：`run_id=7879`（`全天原油价格3小时播报`）、`7880`（`小米30港元破位预警`）、`7881`（`TEM破位预警`）、`7882`（`CAI破位预警`）、`7884`（`ASTS 重大异动心跳监控`）、`7885`（`Monitor_Watchlist_11`）、`7887`（`小米破位预警`）、`7888`（`ORCL 大事件监控`）、`7889`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`；只有 `7883`（`RKLB异动监控`）与 `7886`（`TEM大事件心跳监控`）保留 `noop + skipped_noop`。
+  - 最新 `sidecar.log` 继续证明这些 `execution_failed` 和 `noop` 大多都不是用户条件真正触发后的业务结果，而是同一结构化契约失败的不同表象：例如 `19:00:05` 的 `全天原油价格3小时播报` 明确写“19 点不在 [0,3,6,9,12,15,18,21]，必须 silent/noop”；`19:00:07` 的 `小米30港元破位预警` 明确写“31.1 > 30. No alert.”；`19:01:04` 的 `持仓重大事件心跳检测` 仍在输出长段自然语言扫描总结，全部被收口成非结构化失败。
+- 结论：到 `2026-04-27 19:01` 为止，本缺陷既没有稳定维持 `execution_failed + sent`，也没有稳定回到安全的 `skipped_noop`，而是在“误发失败提示 -> 全量伪 noop -> 多数静默失败”之间来回摆动；状态维持 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 17:30` 最新真实窗口确认症状发生了阶段性漂移，但缺陷并未修复：
+  - `data/sessions.sqlite3` 的 `cron_job_runs` 显示 `17:30` 窗口共有 11 条 heartbeat 完成样本；其中 `run_id=7813`（`持仓重大事件心跳检测`）、`7815`（`TEM破位预警`）、`7816`（`全天原油价格3小时播报`）、`7817`（`小米30港元破位预警`）、`7818`（`小米破位预警`）、`7819`（`Monitor_Watchlist_11`）、`7820`（`ORCL 大事件监控`）、`7822`（`ASTS 重大异动心跳监控`）、`7823`（`TEM大事件心跳监控`）都从此前的 `execution_failed + skipped_error + delivered=0` 变成了 `execution_failed + sent + delivered=1`
+  - 同窗只有 `run_id=7814`（`CAI破位预警`）与 `7821`（`RKLB异动监控`）仍保留 `noop + skipped_noop + delivered=0`；说明调度链路不再统一静默吞掉坏态，而是开始把大部分 `PlainTextSuppressed` 样本当作用户可见失败通知送出
+  - `data/runtime/logs/sidecar.log` 显示上述 9 条已送达失败通知的原始输出仍是明显的“未触发 / 无需提醒”自然语言，而不是实际链路故障：例如 `17:30:11.792` 的 `TEM破位预警` 先写出“当前价 $52.12，未跌破 $39.01，所以结论是条件未触发，不需要推送”；`17:30:14.005` 的 `小米30港元破位预警` 明确写“31.1 > 30，stay silent”；`17:30:20.801` 的 `ORCL 大事件监控`、`17:30:25.996` 的 `ASTS 重大异动心跳监控` 也都是逐项分析后得出“不触发”的 plain text 结论
+  - 同一窗口 `17:30:06.390` 的 `持仓重大事件心跳检测` 还直接输出 `<think> ... no action needed ... noop`，但数据库最终仍落成 `execution_failed + sent + delivered=1`，说明当前止血把“静默漏报”改成了“对本应 noop 的 heartbeat 误发失败提示”
+  - 最近一小时普通直聊没有发现新的 direct / web 主链路失败：`sidecar.log` 显示 `2026-04-27 17:27:40-17:28:26` Feishu 会话 `Actor_feishu__direct__ou_5f64ee7ca7af22d44a83a31054e6fb92a3` 正常完成 5 次工具调用、`reply.send segments.sent=2/2`
+- 结论：到 `2026-04-27 17:30` 为止，本缺陷已从“结构化坏态被静默跳过”漂移成“结构化坏态大量误发失败提示”；同根因仍活跃，因此状态改为 `Fixing`，严重等级维持 `P2`。
+
+- `2026-04-27 17:00` 最新真实窗口仍未恢复，而且 16:30 的混合坏态到 17:00 继续恶化成“绝大多数显式失败、剩余少数伪 `noop`”：
+  - `16:30` 窗口 `run_id=7769`（`全天原油价格3小时播报`）、`7770`（`TEM破位预警`）、`7771`（`CAI破位预警`）、`7774`（`小米破位预警`）、`7775`（`Monitor_Watchlist_11`）、`7776`（`ASTS 重大异动心跳监控`）、`7777`（`TEM大事件心跳监控`）、`7778`（`ORCL 大事件监控`）、`7779`（`持仓重大事件心跳检测`）落成 `execution_failed + skipped_error + delivered=0`；只有 `run_id=7772`（`小米30港元破位预警`）与 `7773`（`RKLB异动监控`）继续漂成 `noop + skipped_noop + delivered=0`
+  - `17:00` 窗口 `run_id=7791`（`全天原油价格3小时播报`）、`7793`（`CAI破位预警`）、`7794`（`TEM破位预警`）、`7796`（`RKLB异动监控`）、`7797`（`ORCL 大事件监控`）、`7798`（`ASTS 重大异动心跳监控`）、`7799`（`Monitor_Watchlist_11`）、`7800`（`TEM大事件心跳监控`）、`7801`（`持仓重大事件心跳检测`）继续落成 `execution_failed + skipped_error + delivered=0`；仅 `run_id=7792`（`小米30港元破位预警`）与 `7795`（`小米破位预警`）保留 `noop + skipped_noop + delivered=0`
+  - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`，其中 18 条显式失败、4 条伪 `noop`；说明这不是局部抖动，而是同一公共 JSON 契约在最近一小时继续稳定失效
+  - `sidecar.log` 的 `17:00` 坏态已不再只是“未知状态”或空壳 `<think>`：`CAI破位预警`、`TEM破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`持仓重大事件心跳检测` 都直接把自然语言分析正文写进 `parse_kind=PlainTextSuppressed`；`小米破位预警` 仍漂成 `parse_kind=JsonEmptyStatus`
+  - 最近一小时普通会话只新增 1 条 Feishu 直聊成功样本：`session_id=Actor_feishu__direct__ou_5f39103ac18cf70a98afc6cfc7529120e5` 于 `2026-04-27T16:53:51+08:00` 询问“我有哪些定时任务”，`2026-04-27T16:54:20+08:00` 返回完整任务列表；说明最近一小时没有新的 direct/web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+- 结论：到 `2026-04-27 17:00` 为止，本缺陷仍稳定在线，且最近一小时比 `16:00` 窗口更差；状态维持 `New`、严重等级维持 `P2`。
+- `2026-04-27 16:00` 最新真实窗口仍未恢复，而且 15:30 的混合坏态在下一窗继续漂移，没有形成任何可送达提醒：
+  - `15:30` 窗口里 `run_id=7726`（`持仓重大事件心跳检测`）、`7728`（`全天原油价格3小时播报`）、`7729`（`小米30港元破位预警`）、`7731`（`TEM破位预警`）、`7732`（`小米破位预警`）、`7733`（`Monitor_Watchlist_11`）、`7735`（`TEM大事件心跳监控`）落成 `execution_failed + skipped_error + delivered=0`；`run_id=7725`（`ASTS 重大异动心跳监控`）、`7727`（`ORCL 大事件监控`）、`7730`（`CAI破位预警`）、`7734`（`RKLB异动监控`）则继续漂成 `noop + skipped_noop + delivered=0`
+  - `16:00` 窗口 `run_id=7747`（`小米30港元破位预警`）、`7748`（`CAI破位预警`）、`7751`（`全天原油价格3小时播报`）、`7753`（`TEM大事件心跳监控`）、`7754`（`RKLB异动监控`）、`7755`（`ASTS 重大异动心跳监控`）、`7756`（`Monitor_Watchlist_11`）继续落成 `execution_failed + skipped_error + delivered=0`
+  - 同窗 `run_id=7749`（`TEM破位预警`）、`7750`（`小米破位预警`）、`7752`（`ORCL 大事件监控`）、`7757`（`持仓重大事件心跳检测`）又退回 `noop + skipped_noop + delivered=0`，说明同一批 heartbeat 任务仍在显式失败与伪 `noop` 之间摆动
+  - `sidecar.log` 进一步显示坏态细节还在漂移：`15:30:05` 的 `ASTS 重大异动心跳监控` 已退化成只输出 `<think> + <minimax:tool_call>` 的 `parse_kind=Empty`，`15:30:05` 的 `持仓重大事件心跳检测` 直接把“收到，当前系统正常运行...”这类直聊探针话术写进 `parse_kind=PlainTextSuppressed`，`16:00:19` 的 `全天原油价格3小时播报` 则在命中触发窗口时输出“底层数据链路暂时阻断，WTI 与布伦特报价无法获取”，仍被吞成 `PlainTextSuppressed`
+  - `16:00:14-16:00:17` 同窗继续出现 4 个 Tavily key 全部额度/鉴权拒绝，但 `web_search` 仍记录 `tool_execute_success`；说明最近一小时没有形成新的独立搜索中断缺陷，主问题仍是 heartbeat 公共 JSON 契约持续漂移
+- 结论：到 `2026-04-27 16:00` 为止，本缺陷仍稳定在线；最新一小时正常新增会话只有两条 Feishu 直聊成功样本，新增异常仍集中在 heartbeat 公共契约，状态维持 `New`、严重等级维持 `P2`。
+- `2026-04-27 15:00` 最新真实窗口仍未恢复，且 14:30 混合坏态到 15:00 继续稳定复现：
+  - `run_id=7703`（`小米30港元破位预警`）、`7704`（`CAI破位预警`）、`7705`（`小米破位预警`）、`7707`（`全天原油价格3小时播报`）、`7709`（`TEM大事件心跳监控`）、`7711`（`ASTS 重大异动心跳监控`）、`7713`（`持仓重大事件心跳检测`）继续落成 `execution_failed + skipped_error + delivered=0`
+  - 同窗 `run_id=7706`（`TEM破位预警`）、`7708`（`RKLB异动监控`）、`7710`（`ORCL 大事件监控`）、`7712`（`Monitor_Watchlist_11`）仍落成 `noop + skipped_noop + delivered=0`
+  - `run_id=7707`（`全天原油价格3小时播报`）`raw_preview` 直接输出“当前时段数据链路暂时阻断，暂无原油价格可播报”，`run_id=7711`（`ASTS 重大异动心跳监控`）继续在 `<think>` 后输出整段价格/新闻复盘，`run_id=7710`（`ORCL 大事件监控`）则继续是 `parse_kind=JsonEmptyStatus`
+  - 对比 `14:30` 窗口，`RKLB异动监控`、`Monitor_Watchlist_11` 从 `execution_failed + skipped_error` 又漂移回 `noop + skipped_noop`，说明坏态仍在 `PlainTextSuppressed`、`JsonEmptyStatus` 与伪 `noop` 之间摆动，而不是向稳定结构化 JSON 收敛
+- 结论：到 `2026-04-27 15:00` 为止，本缺陷仍稳定在线；近一小时新增普通会话只有 1 条 Feishu 直聊成功样本，新增异常继续集中在 heartbeat 公共契约，状态维持 `New`、严重等级维持 `P2`。
+- `2026-04-27 14:00` 最新真实窗口仍未恢复，且 13:30 的 `max_iterations_exceeded:6` 坏态在同一 job 上又漂移成新的结构化失败：
+  - `run_id=7659`（`持仓重大事件心跳检测`）、`7660`（`ORCL 大事件监控`）、`7661`（`TEM破位预警`）、`7662`（`CAI破位预警`）、`7665`（`小米破位预警`）、`7666`（`TEM大事件心跳监控`）、`7668`（`ASTS 重大异动心跳监控`）继续落成 `execution_failed + skipped_error + delivered=0`
+  - 同窗 `run_id=7663`（`小米30港元破位预警`）、`7664`（`全天原油价格3小时播报`）、`7667`（`RKLB异动监控`）、`7669`（`Monitor_Watchlist_11`）仍落成 `noop + skipped_noop + delivered=0`
+  - `run_id=7665` 对应的 `小米破位预警` 在 13:30 还是 `max_iterations_exceeded:6`，到 14:00 已变成 `parse_kind=PlainTextSuppressed`：`raw_preview` 直接输出“搜索服务暂时不可用，我无法获取小米集团实时股价数据”，说明同一 heartbeat job 既会撞迭代上限，也会在下一窗退化成自然语言失败说明
+  - `run_id=7668`（`ASTS 重大异动心跳监控`）`raw_preview` 仍以 `<think>` 包裹整段价格/新闻分析开头；`run_id=7669`（`Monitor_Watchlist_11`）则继续是 `parse_kind=JsonEmptyStatus`，说明 14:00 窗口仍没有任何“首字符即 `{` 的单段 JSON”恢复样本
+- 结论：到 `2026-04-27 14:00` 为止，本缺陷仍稳定在线，且坏态继续在 `PlainTextSuppressed`、`JsonEmptyStatus` 与前一窗的 `max_iterations_exceeded:6` 之间来回漂移；状态维持 `New`、严重等级维持 `P2`。
+- `2026-04-27 13:00` 最新真实窗口仍未恢复，且坏态继续在同一批 heartbeat 任务之间漂移：
+  - `run_id=7615`（`小米30港元破位预警`）、`7618`（`CAI破位预警`）、`7621`（`ORCL 大事件监控`）、`7623`（`TEM大事件心跳监控`）、`7624`（`ASTS 重大异动心跳监控`）、`7625`（`持仓重大事件心跳检测`）继续落成 `execution_failed + skipped_error + delivered=0`
+  - 同窗 `run_id=7616`（`TEM破位预警`）、`7617`（`全天原油价格3小时播报`）、`7619`（`小米破位预警`）、`7620`（`RKLB异动监控`）、`7622`（`Monitor_Watchlist_11`）则继续落成 `noop + skipped_noop + delivered=0`
+  - 最新坏态已经不只是“未知状态”或“空 JSON”，而是大量 `<think>...</think>` 包裹自然语言总结后直接输出 `noop`、中文说明或整段监控播报，被统一吸收到 `parse_kind=PlainTextSuppressed`
+  - 说明 12:00 之后到 13:01 之间，heartbeat 公共 JSON 契约仍没有恢复出任何“首字符即 `{` 的单段 JSON”成功样本
+- 已在 `crates/hone-channels/src/scheduler.rs` 将 `PlainTextSuppressed` 执行层结果从静默 noop 提升为显式失败：
+  - `execution_status=execution_failed`
+  - `message_send_status=skipped_error`
+  - `error_message=heartbeat 输出不是结构化 JSON，任务已标记失败`
+- 这样长篇自然语言、价格解释、新闻摘要等坏态不会继续被当作“未命中”吞掉，排障时能直接看到结构化契约被模型违反。
+- `JsonEmptyStatus` 暂时保留为 noop，以兼容历史 prompt 允许的裸 `{}`；若后续生产证明它也主要来自坏态，再单独升级判定策略。
+- 已补回归测试 `heartbeat_plain_text_marks_execution_failed`。
+- 但 `2026-04-26 18:30` 最新真实窗口里，`run_id=6764`（`全天原油价格3小时播报`）已经再次落成 `execution_failed + skipped_error`，`detail_json.scheduler.parse_kind=JsonMalformed`、`starts_with_json=false`；说明生产模型仍会输出非合法 JSON，本缺陷不能继续停留在 `Later`。
+- `2026-04-27 00:30` 与 `01:00` 两个最新窗口继续没有恢复成“首字符即 `{` 的单段 JSON”：
+  - `00:30` 窗口 `run_id=7027-7037` 里，`全天原油价格3小时播报`、`TEM破位预警`、`持仓重大事件心跳检测`、`小米30港元破位预警`、`小米破位预警`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控` 落成 `execution_failed + skipped_error`；仅 `CAI破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控` 落成 `noop + skipped_noop`
+  - `01:00` 窗口 `run_id=7049-7059` 里，`小米30港元破位预警`、`TEM破位预警`、`全天原油价格3小时播报`、`Monitor_Watchlist_11`、`RKLB异动监控`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 再次落成 `execution_failed + skipped_error`；`小米破位预警`、`CAI破位预警`、`ORCL 大事件监控`、`持仓重大事件心跳检测` 则继续落成 `noop + skipped_noop`
+- 结论：本缺陷仍不是单一 job 的局部抖动，而是同一 heartbeat 公共契约在不同任务之间持续于 `skipped_noop` 和 `skipped_error` 间漂移。
+
+## 修复动作（2026-04-24）
+
+- `crates/hone-channels/src/runtime.rs`：新增公共工具 `strip_internal_reasoning_blocks`，负责在判契约前剥掉 `<think>...</think>` / `<tool_code>...</tool_code>` / `[TOOL_CALL]...[/TOOL_CALL]` 等 runner 内部块。`sanitize_user_visible_output` 与 heartbeat parser 共用同一条规则，避免两条链路对「什么算内部 reasoning」各自为政。
+- `crates/hone-channels/src/scheduler.rs` `inspect_heartbeat_result`：在做 balanced-brace 扫描之前先 `strip_internal_reasoning_blocks`；解决「模型把演示 JSON（`{}` / `{"status":"..."}`）写在 think 块内，外层仅一段自由文本」时被误判 JsonEmptyStatus / JsonNoop 的历史案例。
+- `build_scheduled_prompt(heartbeat)` 新增规则 6a：整条回复必须是单段 JSON、首字符必须是 `{`，明确禁止 `<think>`、```json``` 代码块、`## 分析` 前置或任何分步解释；推理过程不得对外透出。
+- 单元测试：`heartbeat_think_wrapped_empty_json_is_suppressed` / `heartbeat_think_demo_triggered_without_outer_json_is_suppressed`。
+- LLM 冒烟：`crates/hone-channels/examples/heartbeat_prompt_llm_smoke.rs`。关键：smoke 走 `OpenAiCompatibleProvider` 指向 `llm.auxiliary`，即生产 heartbeat 真正命中的 MiniMax 辅助通道 (`MiniMax-M2.7-highspeed`, `https://api.minimaxi.com/v1`)，不是 `llm.openrouter.sub_model`——因为 `scheduler.rs` 里 `model_override = core.auxiliary_model_name()` 已经 override 掉 legacy OpenRouter 路径。
+- 2026-04-24 smoke 实跑结果：3 个 case（`noop_unavailable_condition` / `noop_future_event` / `triggered_deterministic`）raw 全部以 `<think>` 开头（正好复现本 bug 的坏态样本），经 `strip_internal_reasoning_blocks` 剥离后 parse_kind 分别为 `JsonEmptyStatus` / `JsonNoop` / `JsonEmptyStatus`，均落在合法契约枚举，`contract_ok=true`。修复前同类 payload 会被判成 `JsonUnknownStatus` 并走静默跳过分支。
+
+## 待观察
+
+- 生产 sub_model (`google/gemini-3.1-pro-preview`) 仍需要依赖值班收集的 `run_id` + `parse_kind` 统计，确认 `starts_with_json=true` 比例显著回升。
+- 若仍看到 `parse_kind=JsonEmptyStatus` 或 `<think>` 外自由文本，应回归 6a 规则是否被模型忽略。
+- **证据来源**:
+  - 2026-04-27 16:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 2 条 Feishu 直聊成功样本：
+      - `Actor_feishu__direct__ou_5f58ff884640e647a1792f618f45209251` 于 `2026-04-27T15:41:30+08:00` 返回完整 `final`
+      - `Actor_feishu__direct__ou_5fe40dc70caa78ad6cb0185c21b53c4732` 于 `2026-04-27T15:51:07+08:00` 返回完整 `final`
+      - 说明最近一小时没有新增 direct / Web 主链路失败，新增异常继续集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `15:30` 窗口 `run_id=7725-7735` 中，`持仓重大事件心跳检测`、`全天原油价格3小时播报`、`小米30港元破位预警`、`TEM破位预警`、`小米破位预警`、`Monitor_Watchlist_11`、`TEM大事件心跳监控` 落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`CAI破位预警`、`RKLB异动监控` 落成 `noop + skipped_noop + delivered=0`
+      - `16:00` 窗口 `run_id=7747-7757` 中，`小米30港元破位预警`、`CAI破位预警`、`全天原油价格3小时播报`、`TEM大事件心跳监控`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11` 落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `TEM破位预警`、`小米破位预警`、`ORCL 大事件监控`、`持仓重大事件心跳检测` 落成 `noop + skipped_noop + delivered=0`
+      - 两个窗口合计 22 条已结束 heartbeat 中有 14 条显式失败、8 条伪 `noop`，全部 `delivered=0`，说明最新一小时依然没有恢复出任何稳定可送达的结构化 heartbeat 提醒
+    - `data/runtime/logs/sidecar.log`
+      - `15:30:05.643` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=Empty`，内容只剩 `<think>` 和 `<minimax:tool_call>`，连外层说明都没有
+      - `15:30:05.961` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，直接输出“收到，当前系统正常运行。如有持仓跟踪、个股研究或市场分析需求...”
+      - `15:30:07.236` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，把带 ```json``` fenced block 的“未触发”说明继续吞成 noop
+      - `15:30:21.270` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，把整段逐 ticker 检查过程当作自然语言输出
+      - `16:00:13.732` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `16:00:16.837` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，同时同窗 Tavily 4 个 key 全部额度拒绝但 `web_search` 仍回落成 `tool_execute_success`
+      - `16:00:19.472` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，正文直接输出“当前北京时间 16:00，已触发原油播报时间窗口，但底层数据链路暂时阻断...”
+      - `16:00:24.278` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `16:00:26.713` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `16:00:27.514` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `16:00:30.013` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `16:00:39.635` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - 结论：到 `2026-04-27 16:00` 为止，这条缺陷继续维持“`PlainTextSuppressed` 显式失败 + `JsonEmptyStatus` / `Empty` 伪 noop”混合坏态，状态保持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 15:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 1 条成功样本：
+      - Feishu `以太坊突然暴跌是什么情况` 于 `14:54:22+08:00` 落成完整 `final`
+      - 说明最近一小时没有新增 direct / Web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `14:30` 窗口 `run_id=7681-7691` 中，`全天原油价格3小时播报`、`持仓重大事件心跳检测`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控` 落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `CAI破位预警`、`TEM破位预警`、`小米30港元破位预警`、`小米破位预警` 落成 `noop + skipped_noop + delivered=0`
+      - `15:00` 窗口 `run_id=7703-7713` 中，`小米30港元破位预警`、`CAI破位预警`、`小米破位预警`、`全天原油价格3小时播报`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 继续落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `TEM破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`Monitor_Watchlist_11` 继续落成 `noop + skipped_noop + delivered=0`
+      - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`；其中 14 条显式失败、8 条伪装成 noop，说明到 `15:00` 仍没有任何恢复样本
+    - `data/runtime/logs/sidecar.log`
+      - `15:00:18.813` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，`raw_preview` 直接输出“当前底层数据链路未查到小米集团（01810.HK）的实时行情”
+      - `15:00:20.583` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，`raw_preview` 直接输出“当前时段数据链路暂时阻断，暂无原油价格可播报”
+      - `15:00:25.099` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `15:00:34.063` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `15:00:34.335` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `15:00:58.094` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `15:00:16-15:00:19` 同窗再次连续出现 Tavily `usage limit` 告警，但 `web_search` 仍回落成 `tool_execute_success`；说明本轮没有形成新的独立检索中断，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 15:00` 为止，本缺陷仍稳定在线，且 14:30/15:00 最新坏态继续在 `PlainTextSuppressed`、`JsonEmptyStatus` 与伪 `noop` 间漂移；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 14:00 最新巡检样本：
+    - 最近一小时新增普通会话仍只有 3 条成功样本：
+      - Feishu `分析一下纳微半导体NVTS` 于 `13:01:31+08:00` 落成完整 `final`
+      - Feishu `国内做高端POM的有哪几家公司？云天化算是吗？` 于 `12:56:24+08:00` 落成完整 `final`
+      - Feishu `美股核能股票中最看好哪个？` 于 `12:12:40+08:00` 在本轮时间窗内继续保持成功
+      - 说明最近一小时没有新增 direct / Web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `13:30` 窗口 `run_id=7637-7647` 中，`全天原油价格3小时播报`、`CAI破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `持仓重大事件心跳检测`、`TEM破位预警`、`小米30港元破位预警`、`Monitor_Watchlist_11` 落成 `noop + skipped_noop + delivered=0`，而 `小米破位预警` 单独漂移成 `run_id=7642 error=max_iterations_exceeded:6`
+      - `14:00` 窗口 `run_id=7659-7669` 中，`持仓重大事件心跳检测`、`ORCL 大事件监控`、`TEM破位预警`、`CAI破位预警`、`小米破位预警`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 继续落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `小米30港元破位预警`、`全天原油价格3小时播报`、`RKLB异动监控`、`Monitor_Watchlist_11` 继续落成 `noop + skipped_noop + delivered=0`
+      - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`；其中 13 条显式失败、8 条伪装成 noop、1 条直接触顶 `max_iterations_exceeded:6`，说明到 `14:00` 仍没有任何恢复样本
+    - `data/runtime/logs/sidecar.log`
+      - `13:30:21.146` `job=小米破位预警`：`run_finish ... success=false error="max_iterations_exceeded:6"`，随后直接 `心跳任务未命中，本轮不发送`
+      - `14:00:14.291` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_preview` 仍以 `<think>` 包裹整段时间判断说明开头
+      - `14:00:23.959` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，`raw_preview` 直接输出“搜索服务暂时不可用，我无法获取小米集团实时股价数据”
+      - `14:00:32.776` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续把整段价格/新闻复盘写在 `<think>` 后
+      - `14:00:36.234` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - `13:30:17-13:30:21` 与 `14:00:16-14:00:20` 同窗再次连续出现 Tavily `usage limit` 告警，但 `web_search` 最终仍回落成 `tool_execute_success`；说明本轮没有形成新的独立检索中断，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 14:00` 为止，本缺陷仍稳定在线，且 13:30/14:00 最新坏态继续在 `PlainTextSuppressed`、`JsonEmptyStatus` 与 `max_iterations_exceeded:6` 间漂移；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 13:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 3 条成功样本：
+      - Feishu `分析一下纳微半导体NVTS` 于 `13:01:31+08:00` 落成完整 `final`
+      - Feishu `国内做高端POM的有哪几家公司？云天化算是吗？` 于 `12:56:24+08:00` 落成完整 `final`
+      - Feishu `美股核能股票中最看好哪个？` 于 `12:12:40+08:00` 已在本轮时间窗内保持成功
+      - 说明最近一小时没有新增 direct / Web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `12:30` 窗口 `run_id=7593-7603` 里，`持仓重大事件心跳检测`、`TEM破位预警`、`小米30港元破位预警`、`全天原油价格3小时播报`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`RKLB异动监控` 都落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `CAI破位预警`、`ORCL 大事件监控`、`小米破位预警`、`TEM大事件心跳监控` 则继续落成 `noop + skipped_noop + delivered=0`
+      - `13:00` 窗口 `run_id=7615-7625` 里，`小米30港元破位预警`、`CAI破位预警`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 继续落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `TEM破位预警`、`全天原油价格3小时播报`、`小米破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11` 继续落成 `noop + skipped_noop + delivered=0`
+      - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`；其中 13 条显式失败、9 条继续伪装成 noop，说明到 `13:01` 为止仍没有任何恢复样本
+    - `data/sessions.sqlite3` -> `cron_job_runs.detail_json`
+      - `run_id=7625`（`持仓重大事件心跳检测`）`parse_kind=PlainTextSuppressed`，`raw_preview` 以 `<think>\nNow let me synthesize all the data for this 30-minute heartbeat check...` 开头，随后直接输出整段持仓监控总结
+      - `run_id=7618`（`CAI破位预警`）`parse_kind=PlainTextSuppressed`，`raw_preview` 为 `<think>...No action needed.</think>\n\nCAI 当前价 $20.21... 条件未触发，本轮返回 noop。`
+      - `run_id=7615`（`小米30港元破位预警`）`parse_kind=PlainTextSuppressed`，`raw_preview` 为 `<think>...Condition not met. Return noop.</think>\n\nnoop`
+      - `run_id=7624`（`ASTS 重大异动心跳监控`）与 `7621`（`ORCL 大事件监控`）同样都是 `<think>` 后接自然语言分析，再被统一抑制成显式失败
+    - 结论：到 `2026-04-27 13:01` 为止，本缺陷仍稳定在线，且 13:00 最新坏态已经收敛到大量 `PlainTextSuppressed` 样本；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 12:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 4 条成功样本：
+      - Feishu `每日公司资讯与分析总结` 于 `12:02:30+08:00` 落成完整 `final`
+      - Feishu `比较一下oklo和xe` 于 `11:46:58+08:00` 落成完整 `final`
+      - Feishu `给我分析一下etn吗` 于 `11:31:39+08:00` 落成完整 `final`
+      - Feishu `请详细分析下 aph` 于 `11:08:05+08:00` 已在上一轮成功落成
+      - 说明最近一小时没有新增 direct / Web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `12:00` 窗口最新已结束 heartbeat 样本里，`run_id=7573`（`CAI破位预警`）落成 `execution_failed + skipped_error + delivered=0`，错误为 `heartbeat 输出包含未知状态，任务已标记失败`
+      - 同窗 `run_id=7571`（`持仓重大事件心跳检测`）与 `run_id=7570`（`TEM大事件心跳监控`）继续落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7577`（`ORCL 大事件监控`）、`run_id=7578`（`全天原油价格3小时播报`）、`run_id=7579`（`Monitor_Watchlist_11`）、`run_id=7580`（`ASTS 重大异动心跳监控`）同窗再次落成 `execution_failed + skipped_error + delivered=0`
+      - 说明到 `12:02` 为止，本缺陷仍在同一窗口内同时混出 `JsonUnknownStatus`、`PlainTextSuppressed` 与 `noop + skipped_noop` 三类坏态，且当轮 heartbeat 样本仍全部 `delivered=0`
+    - `data/runtime/logs/sidecar.log`
+      - `12:00:11.692` `job=CAI破位预警`：`parse failure escalated ... parse_kind=JsonUnknownStatus`，`preview` 直接以 `<think>\nLet me analyze the data:` 开头，随后输出“当前价格高于 $16.28，因此未触发”的自然语言分析
+      - `12:00:16.476-12:00:17.611` 同窗再次连续出现 Tavily `usage limit` 告警，但 `12:02` 的 Feishu 定时汇总样本仍成功收口，说明检索额度告警没有形成新的独立主链路故障
+      - `12:00:21.689` `job=ORCL 大事件监控`：继续落成 `execution_failed + skipped_error`
+      - `12:00:30.583` `job=ASTS 重大异动心跳监控`：继续落成 `execution_failed + skipped_error`
+    - 结论：到 `2026-04-27 12:02` 为止，本缺陷仍稳定在线，且最新坏态已明确包含 `<think>` 包裹的未知状态正文；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 11:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 3 条成功样本：
+      - Feishu `液冷标的推荐` 于 `11:02:54+08:00` 落成完整 `final`
+      - Feishu `ASTS 和 TMDX 对比` 于 `11:02:48+08:00` 落成完整 `final`
+      - Feishu `真有液冷设备的公司` 于 `10:57:05+08:00` 已在上一轮成功落成
+      - 说明最新窗口没有新增 direct / Web 主链路失败，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `11:00` 窗口最新已结束 heartbeat 样本里，`run_id=7533`（`ORCL 大事件监控`）落成 `execution_failed + skipped_error + delivered=0`
+      - 同窗 `run_id=7534`（`持仓重大事件心跳检测`）落成 `noop + skipped_noop + delivered=0`，但 `detail_json.heartbeat_model=MiniMax-M2.7-highspeed` 且 `parse_kind=ContextOverflowNoop`
+      - 同窗 `run_id=7535`（`ASTS 重大异动心跳监控`）继续落成 `noop + skipped_noop + delivered=0`，`parse_kind=JsonEmptyStatus`、`raw_chars=11420`
+      - 说明到 `11:01` 为止，本缺陷仍在同一窗口内同时混出 `PlainTextSuppressed`、`ContextOverflowNoop` 与 `JsonEmptyStatus` 三种坏态，且当轮样本仍全部 `delivered=0`
+    - `data/runtime/logs/sidecar.log`
+      - `11:00:57.244` `job=持仓重大事件心跳检测`：`run_finish ... success=false error="LLM 错误: bad_request_error: invalid params, context window exceeds limit (2013)"`，随后 `11:00:57.246` 被吸收到 `parse_kind=ContextOverflowNoop`
+      - `11:01:10.076` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_chars=11420`
+      - `11:00:33.087` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，并落成 `execution_failed + skipped_error`
+    - 同一 `11:00:13` 与 `11:00:52` 窗口继续出现 Tavily `usage limit` 告警，但 `10:57-11:02` 的 Feishu 直聊样本最终都成功收口；因此最近一小时没有形成新的独立检索中断或 direct 链路故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 11:02` 为止，本缺陷仍稳定在线，且坏态集合再次扩大到 `ContextOverflowNoop`；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 10:00 最新巡检样本：
+    - 最近一小时新增普通会话只有 4 条成功样本：
+      - Discord `每日美股降息概率推送` 于 `09:31:23+08:00` 落成 `completed + sent`
+      - Web `09:00 美股AI与航空科技晨报` 于 `09:02:12+08:00` 生成正文并写入会话，但另案表现为 `completed + send_failed`
+      - Feishu `早9点市场复盘(XME及加密ETF)`、`核心观察池早间简报`、`特斯拉与火箭实验室新闻日报` 均在 `09:01-09:02+08:00` 成功送达
+      - 说明最新窗口没有出现新的全局 runner / 搜索 / 普通 scheduler 统一故障，新增异常仍集中在 heartbeat 公共契约
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `09:30` 窗口 `run_id=7458-7468` 中，`全天原油价格3小时播报`、`CAI破位预警`、`TEM大事件心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`持仓重大事件心跳检测` 落成 `execution_failed + skipped_error`；`小米30港元破位预警`、`TEM破位预警`、`小米破位预警`、`ASTS 重大异动心跳监控` 落成 `noop + skipped_noop`
+      - `10:00` 窗口 `run_id=7481-7491` 中，`全天原油价格3小时播报`、`CAI破位预警`、`小米破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控` 落成 `execution_failed + skipped_error`；`TEM破位预警`、`小米30港元破位预警`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`持仓重大事件心跳检测` 落成 `noop + skipped_noop`
+      - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`；其中 13 条显式失败、9 条继续伪装成 noop，说明 08:00 之后到 10:00 仍没有恢复出任何真正稳定的结构化首包成功样本
+    - `data/runtime/logs/sidecar.log`
+      - `09:30:10.377` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `09:30:12.311` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonUnknownStatus`
+      - `09:30:22.876` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `09:30:31.663` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `09:30:54.781` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:05.940` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:10.639` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `10:00:13.605` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:23.283` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:30.814` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:31.682` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `10:00:38.504` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `10:00:39.393` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `10:00:43.982` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - 同一 `10:00:12-10:00:14` 窗口继续出现 Tavily `usage limit` 告警，但 `web_search` 最终仍有 `tool_execute_success`，且 `09:31` Discord 定时任务和 `09:01-09:02` 的普通 Feishu/Web scheduler 均成功完成；因此最近一小时没有形成新的独立检索中断或发送链路故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 10:00` 为止，本缺陷仍稳定在线，坏态继续在 `PlainTextSuppressed`、`JsonEmptyStatus` 与 `JsonUnknownStatus` 间漂移；状态维持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 08:00 最新巡检样本：
+    - 最近一小时新增可见会话仅有 `session_id=Actor_feishu__direct__ou_5fe31244b1208749f16773dce0c822801a` 的 08:00 定时任务串行执行样本：`HoneClaw每日使用Tips` 于 `08:00:15+08:00` 成功发送，`每日宏观与AI早报` 于 `08:02:19+08:00` 成功发送；没有新的普通 direct/web 用户提问失败样本，说明本轮新增异常仍集中在 heartbeat 公共契约。
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `07:30` 窗口 `run_id=7341-7351` 中，`全天原油价格3小时播报`、`Monitor_Watchlist_11`、`小米破位预警` 落成 `execution_failed + skipped_error`；`CAI破位预警`、`TEM破位预警`、`小米30港元破位预警`、`RKLB异动监控`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 均落成 `noop + skipped_noop`
+      - `08:00` 窗口 `run_id=7367-7378` 中，`CAI破位预警`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`持仓重大事件心跳检测` 落成 `execution_failed + skipped_error`；`全天原油价格3小时播报`、`小米30港元破位预警`、`TEM破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`小米破位预警`、`ASTS 重大异动心跳监控` 继续落成 `noop + skipped_noop`
+      - 两个窗口合计 22 条 heartbeat 已结束样本全部 `delivered=0`；其中 7 条显式失败、15 条继续伪装成 noop，说明 06:30/07:00 之后并没有恢复出任何真正稳定的“首字符即 { 的单段 JSON”成功样本
+    - `data/runtime/logs/sidecar.log`
+      - `07:30:08.106` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，且 `raw_preview` 仍是 `<think>` 后包 ```json```
+      - `07:30:12.746` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续直接输出“原油市场早间快报”自然语言正文
+      - `07:30:19.557` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:30:27.642` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:30:56.135` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `08:00:07.566` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `08:00:13.914` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `08:00:31.117` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `08:00:34.024` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `08:00:40.781` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 同一时间窗虽然继续出现 Tavily `usage limit` 告警，但 `web_search` 最终仍有 `tool_execute_success`，且两个 08:00 非 heartbeat 定时任务已成功送达；因此最近一小时没有形成新的独立检索中断或发送链路故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 08:02` 为止，这条缺陷依旧维持“部分 `PlainTextSuppressed` 显式失败 + 部分 `JsonEmptyStatus` 伪 noop”混合坏态；状态保持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 07:00 最新巡检样本：
+    - `data/sessions.sqlite3`
+      - 最近一小时没有新增普通直聊 / Web 用户提问落库；最新可见会话仍停留在 `2026-04-27 05:02:19+08:00` 的 Feishu 定时任务成功样本，说明本轮新增异常继续集中在 heartbeat 公共契约，而不是新的 direct/web 对话链路。
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `06:30` 窗口 `run_id=7297-7307` 中，`全天原油价格3小时播报`、`TEM破位预警`、`小米破位预警`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 依次落成 `execution_failed + skipped_error`；仅 `小米30港元破位预警`、`CAI破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11` 保持 `noop + skipped_noop`
+      - `07:00` 窗口 `run_id=7319-7329` 中，`全天原油价格3小时播报`、`TEM破位预警`、`小米破位预警`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`持仓重大事件心跳检测` 再次落成 `execution_failed + skipped_error`；仅 `CAI破位预警`、`小米30港元破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11` 继续落成 `noop + skipped_noop`
+      - 两个窗口合计 18 条已结束 heartbeat 中有 14 条坏态，且全部 `delivered=0`，说明最新一小时没有恢复出任何稳定的“首字符即 `{` 的单段 JSON”成功样本。
+    - `data/runtime/logs/sidecar.log`
+      - `06:30:07.579` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续先输出整段时间判断说明再被判失败
+      - `06:30:08.414` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:30:10.083` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `06:30:11.437` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:30:17.416` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `06:30:23.160` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:30:31.709` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:30:47.584` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:06.284` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:09.494` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:09.566` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `07:00:14.718` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:16.656` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `07:00:28.240` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `07:00:33.458` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:34.612` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:00:38.458` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `07:01:20.128` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 同一 `07:00:28-07:00:55` 窗口继续出现 Tavily `usage limit` 告警，但 `web_search` 仍可回落到 `tool_execute_success`；说明最近一小时没有形成新的独立检索中断，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 07:01` 为止，这条缺陷继续维持“部分 `PlainTextSuppressed` 显式失败 + 部分 `JsonEmptyStatus` 伪 noop”混合坏态，状态保持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 06:00 最新巡检样本：
+    - 最近一小时没有新增普通直聊 / Web 用户提问落库；`data/sessions.sqlite3` 里最新新增可见会话仍是 `session_id=Actor_feishu__direct__ou_5f895bed1573d53053e89bfc382b523a44` 的 05:00 定时任务成功样本，说明本轮新增异常仍集中在 heartbeat 公共契约。
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `05:30` 窗口 `run_id=7253-7263` 中，`全天原油价格3小时播报`、`小米30港元破位预警`、`TEM破位预警`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`小米破位预警` 先后落成 `execution_failed + skipped_error`；仅 `持仓重大事件心跳检测`、`CAI破位预警`、`RKLB异动监控` 保持 `noop + skipped_noop`
+      - `06:00` 窗口 `run_id=7275-7285` 中，`TEM破位预警`、`小米破位预警`、`全天原油价格3小时播报`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`TEM大事件心跳监控` 落成 `execution_failed + skipped_error`；`CAI破位预警`、`小米30港元破位预警`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 继续落成 `noop + skipped_noop`
+    - `data/runtime/logs/sidecar.log`
+      - `05:30:06.229` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，正文直接输出“当前北京时间 05:30，不在指定播报时间窗口…”
+      - `05:30:09.607` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `05:30:09.724` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:00:09.924` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `06:00:15.135` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `06:00:24.572` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `06:00:31.144`、`06:00:31.380`、`06:00:32.097`、`06:00:33.894` 分别对应 `全天原油价格3小时播报`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`TEM大事件心跳监控`，继续先输出整段行情/新闻复盘，再被记成 `PlainTextSuppressed`
+      - `06:00:45.514` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - 同一 `05:30` 与 `06:00` 窗口继续出现 Tavily `usage limit` 告警，但 `web_search` 最终仍有 `tool_execute_success`；说明最近一小时没有形成新的独立检索中断，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 06:00` 为止，heartbeat 公共契约不只没有恢复，反而在半点与整点窗口都维持“部分显式失败 + 部分伪 noop”混合态；状态保持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 05:00 最新巡检样本：
+    - 最近一小时没有新的普通直聊 / Web 用户提问落库；最新新增可见会话是 `session_id=Actor_feishu__direct__ou_5f895bed1573d53053e89bfc382b523a44` 的定时任务 `科技成长赛道大盘极值与情绪监控`，已在 `2026-04-27T05:02:19+08:00` 正常完成并发送，说明本轮没有新增“直聊无回复/半成品回复”根因，异常仍集中在 heartbeat 公共契约。
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `run_id=7230`（`持仓重大事件心跳检测`，`2026-04-27T05:00:04+08:00`）落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出不是结构化 JSON，任务已标记失败`
+      - `run_id=7231`（`全天原油价格3小时播报`，`2026-04-27T05:00:05+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=7232`（`TEM破位预警`，`2026-04-27T05:00:09+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7233`（`CAI破位预警`，`2026-04-27T05:00:09+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=7234`（`小米破位预警`，`2026-04-27T05:00:14+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7235`（`小米30港元破位预警`，`2026-04-27T05:00:14+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7236`（`RKLB异动监控`，`2026-04-27T05:00:24+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=7237`（`Monitor_Watchlist_11`，`2026-04-27T05:00:30+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7238`（`ORCL 大事件监控`，`2026-04-27T05:00:38+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7239`（`TEM大事件心跳监控`，`2026-04-27T05:00:51+08:00`）落成 `noop + skipped_noop`
+      - `run_id=7240`（`ASTS 重大异动心跳监控`，`2026-04-27T05:01:43+08:00`）落成 `noop + skipped_noop`
+    - `data/runtime/logs/sidecar.log`
+      - `05:00:05.384` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续先输出自然语言播报说明再被记为失败
+      - `05:00:09.646` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonNoop`
+      - `05:00:09.885` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `05:00:14.332` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `05:00:14.652` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `05:00:24.339` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `05:00:30.754` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `05:00:38.215` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonNoop`
+      - `05:00:51.355` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `05:01:43.618` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - 同一时间窗还连续出现 Tavily `usage limit` 告警，但 `web_search` 仍能在部分轮次回落成 `tool_execute_success`；说明本轮没有形成新的独立检索或投递故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 05:00` 为止，heartbeat 仍在 `PlainTextSuppressed`、`JsonEmptyStatus` 与 `JsonNoop` 之间漂移，并继续让多条任务落成 `execution_failed + skipped_error` 或 `noop + skipped_noop`；状态保持 `New`、严重等级维持 `P2`。
+  - 2026-04-27 04:00 最新巡检样本：
+    - 最近一小时唯一新增真实会话是 `session_id=Actor_feishu__direct__ou_5f3f69c84593eccd71142ed767a885f595`，`2026-04-27T04:00:00+08:00` 收到 `Oil_Price_Monitor_Closing` 触发词后，`2026-04-27T04:01:34+08:00` 已正常落库完整 assistant final；说明本轮没有新增“直聊无回复/半成品回复”根因，异常仍集中在 heartbeat 公共契约。
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+      - `run_id=7182`（`ASTS 重大异动心跳监控`，`2026-04-27T04:00:05.996234+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7183`（`全天原油价格3小时播报`，`2026-04-27T04:00:08.476909+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7184`（`TEM破位预警`，`2026-04-27T04:00:08.650697+08:00`）落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出不是结构化 JSON，任务已标记失败`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7185`（`ORCL 大事件监控`，`2026-04-27T04:00:09.128771+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonNoop`
+      - `run_id=7186`（`CAI破位预警`，`2026-04-27T04:00:09.754196+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonNoop`
+      - `run_id=7187`（`持仓重大事件心跳检测`，`2026-04-27T04:00:09.818922+08:00`）落成 `execution_failed + skipped_error`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7188`（`小米30港元破位预警`，`2026-04-27T04:00:12.340674+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7189`（`小米破位预警`，`2026-04-27T04:00:14.337549+08:00`）落成 `noop + skipped_noop`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7190`（`RKLB异动监控`，`2026-04-27T04:00:23.418288+08:00`）落成 `execution_failed + skipped_error`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7191`（`Monitor_Watchlist_11`，`2026-04-27T04:00:23.666381+08:00`）落成 `execution_failed + skipped_error`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7192`（`TEM大事件心跳监控`，`2026-04-27T04:00:25.179974+08:00`）落成 `execution_failed + skipped_error`，`parse_kind=PlainTextSuppressed`
+    - `data/runtime/logs/sidecar.log`
+      - `04:00:05.995` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_preview` 仍是 `<think>...</think>` 包裹的 `{"noop": true, ...}`
+      - `04:00:08.476` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，正文仍先输出时间判断解释后才给 `{ "type":"noop" ... }`
+      - `04:00:08.649` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，只返回自然语言价格说明
+      - `04:00:09.127` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonNoop`，payload 仍包在 ```json 代码块内
+      - `04:00:09.817` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，返回“系统运行正常”式自然语言
+      - `04:00:14.336` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_preview` 仍是 `<think>...</think>` 后接 `{"type":"noop",...}`
+      - `04:00:23.417`、`04:00:23.665`、`04:00:25.178` 分别对应 `RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`，继续先输出整段行情/新闻复盘，再被记成 `PlainTextSuppressed`
+    - 结论：到 `2026-04-27 04:00` 为止，最近一小时的真实直聊已恢复正常，但 heartbeat 公共 JSON 契约仍没有恢复成“首字符即 { 的单段 JSON”。坏态不再只是“静默 noop”，而是继续在 `noop + skipped_noop` 与 `execution_failed + skipped_error` 之间漂移，因此本单保持 `New`、严重等级保持 `P2`。
+  - 2026-04-27 03:00 最新巡检样本：
+    - 最近一小时没有新的直聊 / Web 会话落库：`data/sessions.sqlite3` 中最新 `last_message_at` 仍停留在 `2026-04-27 01:39:22+08:00`（Feishu）与 `2026-04-27 00:42:57+08:00`（Web），因此本轮真实异常继续集中在 heartbeat/scheduler 链路。
+    - `data/runtime/logs/sidecar.log`
+      - `03:00:09.335` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `03:00:10.831` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `03:00:15.988` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `03:00:23.776` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `03:00:27.775` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `03:00:31.184` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `03:00:34.164` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `03:01:01.676` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 同一 `03:00:12-03:00:35` 窗口继续伴随多轮 Tavily `usage limit` 告警，但 `web_search` 仍能在部分轮次回落成 `tool_execute_success`；说明最近一小时没有形成新的独立检索或投递故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-27 03:01` 为止，最近一小时没有新的真实用户会话可佐证其它链路异常，而 heartbeat 任务仍无一条恢复成“首字符即 `{` 的单段 JSON”稳定形态；状态继续维持 `New`，严重等级保持 `P2`。
+  - 2026-04-27 02:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 整点窗口 `run_id=7093-7103` 继续没有任何 heartbeat 恢复成“首字符即 `{` 的单段 JSON”：
+      - `run_id=7093`（`全天原油价格3小时播报`，`2026-04-27T02:00:06.002927+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7094`（`小米30港元破位预警`，`2026-04-27T02:00:07.363597+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7095`（`持仓重大事件心跳检测`，`2026-04-27T02:00:08.333387+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7096`（`TEM破位预警`，`2026-04-27T02:00:08.540843+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7097`（`CAI破位预警`，`2026-04-27T02:00:11.059642+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7098`（`小米破位预警`，`2026-04-27T02:00:12.010370+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7099`（`ORCL 大事件监控`，`2026-04-27T02:00:16.773137+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7100`（`RKLB异动监控`，`2026-04-27T02:00:17.864202+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7101`（`Monitor_Watchlist_11`，`2026-04-27T02:00:25.356133+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7102`（`TEM大事件心跳监控`，`2026-04-27T02:00:30.216216+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7103`（`ASTS 重大异动心跳监控`，`2026-04-27T02:00:32.429283+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+    - `data/runtime/logs/sidecar.log`
+      - `02:00:06.001` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `02:00:07.362` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `02:00:08.332` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `02:00:08.539` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `02:00:11.058` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `02:00:16.768` `job=ORCL 大事件监控`：`error="LLM 错误: bad_request_error: invalid params, context window exceeds limit (2013)"`，随后被吸收到 `parse_kind=ContextOverflowNoop`
+    - 结论：到 `2026-04-27 02:00` 为止，heartbeat 公共契约仍未恢复为稳定的纯 JSON 首包；除了 `JsonEmptyStatus` 与 `PlainTextSuppressed`，同窗还继续混入 `ContextOverflowNoop`，说明坏态仍在不同任务之间漂移。
+  - 2026-04-27 01:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 最新整点窗口 `run_id=7049-7059` 继续没有任何 heartbeat 恢复成“首字符即 `{` 的单段 JSON”：
+      - `run_id=7049`（`小米30港元破位预警`，`2026-04-27T01:00:11.261213+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7050`（`TEM破位预警`，`2026-04-27T01:00:11.333491+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7051`（`全天原油价格3小时播报`，`2026-04-27T01:00:12.128630+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7052`（`小米破位预警`，`2026-04-27T01:00:14.891667+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7053`（`CAI破位预警`，`2026-04-27T01:00:16.548700+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7054`（`Monitor_Watchlist_11`，`2026-04-27T01:00:22.418867+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7055`（`RKLB异动监控`，`2026-04-27T01:00:27.508198+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7056`（`TEM大事件心跳监控`，`2026-04-27T01:00:31.998607+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7057`（`ORCL 大事件监控`，`2026-04-27T01:00:32.849786+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7058`（`持仓重大事件心跳检测`，`2026-04-27T01:00:34.596927+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7059`（`ASTS 重大异动心跳监控`，`2026-04-27T01:00:39.727410+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+    - `data/runtime/logs/sidecar.log`
+      - `01:00:11.260` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:11.332` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:12.127` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:14.890` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `01:00:16.547` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `01:00:22.417` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:27.507` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:31.997` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `01:00:32.848` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `01:00:34.596` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `01:00:39.726` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 结论：到 `2026-04-27 01:00` 为止，heartbeat 结构化契约仍没有恢复；`JsonEmptyStatus` 与 `PlainTextSuppressed` 继续在同一整点窗口并存，且部分任务已被提升成显式失败
+  - 2026-04-27 00:30 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 半点窗口 `run_id=7027-7037` 同样没有任何 heartbeat 恢复成“首字符即 `{` 的单段 JSON”：
+      - `run_id=7027`（`全天原油价格3小时播报`，`2026-04-27T00:30:07.555906+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7028`（`CAI破位预警`，`2026-04-27T00:30:08.601822+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7029`（`TEM破位预警`，`2026-04-27T00:30:10.187443+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7030`（`持仓重大事件心跳检测`，`2026-04-27T00:30:10.527775+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7031`（`小米30港元破位预警`，`2026-04-27T00:30:11.522024+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7032`（`小米破位预警`，`2026-04-27T00:30:12.777680+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7033`（`RKLB异动监控`，`2026-04-27T00:30:15.904194+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7034`（`Monitor_Watchlist_11`，`2026-04-27T00:30:22.669118+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7035`（`TEM大事件心跳监控`，`2026-04-27T00:30:29.499240+08:00`）落成 `noop + skipped_noop + delivered=0`
+      - `run_id=7036`（`ASTS 重大异动心跳监控`，`2026-04-27T00:30:38.043295+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=7037`（`ORCL 大事件监控`，`2026-04-27T00:30:39.537947+08:00`）落成 `execution_failed + skipped_error + delivered=0`
+    - `data/runtime/logs/sidecar.log`
+      - `00:30:07.555` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:30:08.600` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonNoop`
+      - `00:30:10.186` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:30:10.527` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:30:11.521` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:30:12.776` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:30:15.902` `job=RKLB异动监控`：继续未回到稳定结构化首包
+      - `00:30:29.499` `job=TEM大事件心跳监控`：继续未回到稳定结构化首包
+      - `00:30:38.043` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、继续漂到显式失败
+      - `00:30:39.537` `job=ORCL 大事件监控`：`starts_with_json=false`、继续漂到显式失败
+    - 结论：到 `2026-04-27 00:30` 为止，这条公共 heartbeat 契约在半点窗口也持续失稳，不是只在整点批量触发时才复现
+  - 2026-04-27 00:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 最近一小时跨日整点窗口 `run_id=7002-7012` 仍没有任何 heartbeat 恢复成“首字符即 `{` 的单段 JSON”：
+      - `run_id=7002`（`ASTS 重大异动心跳监控`，`2026-04-27T00:00:08.076826+08:00`）继续落成 `noop + skipped_noop + delivered=0`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7003`（`小米破位预警`，`2026-04-27T00:00:09.650784+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7004`（`ORCL 大事件监控`，`2026-04-27T00:00:09.780328+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7005`（`TEM破位预警`，`2026-04-27T00:00:12.286718+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7006`（`小米30港元破位预警`，`2026-04-27T00:00:12.975780+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7008`（`RKLB异动监控`，`2026-04-27T00:00:21.941832+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7010`（`TEM大事件心跳监控`，`2026-04-27T00:00:39.259294+08:00`）继续落成 `noop + skipped_noop + delivered=0`，`parse_kind=JsonEmptyStatus`
+      - `run_id=7011`（`持仓重大事件心跳检测`，`2026-04-27T00:00:44.695363+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=7012`（`全天原油价格3小时播报`，`2026-04-27T00:01:39.593880+08:00`）则继续退化成 `runner_error=max_iterations_exceeded:6`
+    - `data/runtime/logs/sidecar.log`
+      - `00:00:08.076` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_preview` 仍以 `<think>` 开头并把 JSON 包在代码块里
+      - `00:00:09.650` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，正文直接写“未获取到有效价格数据，本轮返回 noop”
+      - `00:00:09.779` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续把任务误解成 `system-level heartbeat/health check probe`
+      - `00:00:12.285` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:00:12.975` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `00:00:14.374` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `00:01:39.592` `job=全天原油价格3小时播报`：`run_finish success=false error="max_iterations_exceeded:6"`，最新窗口没有回到合法 heartbeat 契约
+    - 结论：到 `2026-04-27 00:00` 为止，这条公共 heartbeat 契约仍在 `JsonEmptyStatus`、`PlainTextSuppressed` 与 `max_iterations_exceeded` 之间漂移；22:00-23:00 的坏态没有随跨日重跑恢复
+  - 2026-04-26 23:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 最近一小时的最新整点窗口 `run_id=6954-6964` 再次没有任何 heartbeat 恢复成“首字符即 `{` 的单段 JSON”：
+      - `run_id=6954`（`持仓重大事件心跳检测`，`2026-04-26T23:00:11.894183+08:00`）继续落成 `noop + skipped_noop + delivered=0`，`detail_json.scheduler.parse_kind=JsonEmptyStatus`
+      - `run_id=6956`（`全天原油价格3小时播报`，`2026-04-26T23:00:12.260849+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=6957`（`小米30港元破位预警`，`2026-04-26T23:00:17.803649+08:00`）继续落成 `execution_failed + skipped_error + delivered=0`
+      - `run_id=6960`（`Monitor_Watchlist_11`，`2026-04-26T23:00:30.912438+08:00`）继续落成 `noop + skipped_noop + delivered=0`，`parse_kind=JsonEmptyStatus`
+      - `run_id=6962`（`ASTS 重大异动心跳监控`，`2026-04-26T23:00:34.244620+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=6963`（`ORCL 大事件监控`，`2026-04-26T23:00:38.539337+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+      - `run_id=6964`（`TEM大事件心跳监控`，`2026-04-26T23:00:42.287393+08:00`）落成 `execution_failed + skipped_error + delivered=0`，`parse_kind=PlainTextSuppressed`
+    - `data/runtime/logs/web.log.2026-04-26`
+      - `23:00:11.893` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，`raw_preview` 直接把心跳任务解释成 “system/heartbeat probe”
+      - `23:00:12.201` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `23:00:12.260` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `23:00:17.802` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `23:00:30.911` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+      - `23:00:34.244` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `23:00:38.538` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+      - `23:00:42.287` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 结论：到 `2026-04-26 23:00` 为止，这条公共 heartbeat 契约仍在 `JsonEmptyStatus` 与 `PlainTextSuppressed` 之间漂移；22:00 窗口出现的 `JsonMalformed`/`parse failure escalated` 不是单次抖动，最新整点仍有多条任务继续被静默 noop 或显式失败吸收
+  - 2026-04-26 22:00 最新巡检样本：
+    - `data/runtime/logs/desktop_release_app.log`
+    - `2026-04-26 22:00:10.937` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，先输出价格解释，再被 scheduler 吸收成“本轮不发送”
+    - `2026-04-26 22:00:13.609` `job=CAI破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 22:00:13.826` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，继续把“周日休市、待周一确认”写成自然语言结果
+    - `2026-04-26 22:00:14.284` `job=小米30港元破位预警`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 22:00:30.260` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 22:00:33.148` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - `2026-04-26 22:00:34.344` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 22:00:37.363` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 22:00:49.599` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonMalformed`；紧接着记录 `malformed heartbeat json suppressed` 与 `parse failure escalated`
+    - 结论：到 `2026-04-26 22:00` 为止，heartbeat 公共结构化契约仍未恢复；坏态继续在 `PlainTextSuppressed`、`JsonEmptyStatus` 与 `JsonMalformed` 之间漂移，且最新窗口已跨过 21:00 后再次复现，不是单个整点批次抖动
+  - 2026-04-26 21:00 最新巡检样本：
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 21:00:04.541` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，最新窗口仍直接输出“本次为定时检查，无需推送”
+    - `2026-04-26 21:00:07.439` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，先写自然语言 Oracle 行情解释，再补“暂无触发事项”
+    - `2026-04-26 21:00:13.938` `job=TEM破位预警`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，继续把阈值判断写在 `<think>` 外层自由文本里
+    - `2026-04-26 21:00:27.160` `job=RKLB异动监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`
+    - `2026-04-26 21:00:27.684` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 21:00:28.892` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - `2026-04-26 21:00:35.975` `job=小米破位预警`：`starts_with_json=false`、`parse_kind=JsonMalformed`；紧接着 `21:00:35.975-21:00:35.976` 连续记录 `malformed heartbeat json suppressed` 与 `parse failure escalated`
+    - `2026-04-26 21:00:37.739` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，仍输出完整油价摘要而不是单段 JSON 契约
+    - `2026-04-26 21:00:41.921` `job=ASTS 重大异动心跳监控`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`
+    - 结论：到 `2026-04-26 21:00` 为止，heartbeat 并未从 19:30/20:00 的批量失败中恢复；同一公共链路仍同时出现 `PlainTextSuppressed`、`JsonEmptyStatus` 与 `JsonMalformed` 三种坏态，说明根因仍是生产中的结构化契约漂移，而非个别任务 prompt 偶发抖动
+  - 2026-04-26 19:30-20:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 最近一小时的两批 heartbeat 已从“单条任务偶发失败”升级成“大面积结构化契约失效”：
+      - `19:30` 窗口里，`run_id=6800`（`Monitor_Watchlist_11`）、`6801`（`TEM大事件心跳监控`）、`6804`（`RKLB异动监控`）与 `6805`（`持仓重大事件心跳检测`）都已落成 `execution_failed + skipped_error + delivered=0`
+      - `20:00` 窗口里，`run_id=6818`（`全天原油价格3小时播报`）、`6819`（`小米30港元破位预警`）、`6820`（`CAI破位预警`）、`6821`（`TEM破位预警`）、`6822`（`ASTS 重大异动心跳监控`）、`6824`（`Monitor_Watchlist_11`）、`6825`（`TEM大事件心跳监控`）、`6826`（`ORCL 大事件监控`）与 `6827`（`持仓重大事件心跳检测`）继续落成 `execution_failed + skipped_error + delivered=0`
+      - 同批只有 `run_id=6823`（`RKLB异动监控`）和 `6817`（`小米破位预警`）仍停留在 `noop + skipped_noop`，说明当前不是个别任务 prompt 漂移，而是 heartbeat 公共结构化契约在整批任务中持续失效
+    - 结论：到 `2026-04-26 20:00` 为止，这个问题已经不只是“部分任务被静默跳过”，而是最近一小时连续两窗让多条 heartbeat 直接记为 `execution_failed`；状态维持 `New`，严重等级保持 `P2`
+  - 2026-04-26 18:30 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6764`（`2026-04-26T18:30:10.584010+08:00`，`全天原油价格3小时播报`）最新状态为 `execution_status=execution_failed`、`message_send_status=skipped_error`、`delivered=0`
+    - 同条 `detail_json` 已不再是此前的 `PlainTextSuppressed/JsonEmptyStatus`，而是明确记录 `parse_kind=JsonMalformed`、`raw_chars=1147`、`starts_with_json=false`
+    - `raw_preview` 仍以 `<think>` 开头，先解释“当前时间 18:30、小时 18、分钟不满足条件”，说明模型依旧在结构化契约外输出自由文本；只是这次尾部 JSON 已经损坏到无法解析
+    - 结论：到 `2026-04-26 18:30` 为止，本缺陷已从“坏态被静默 noop 吸收”再次升级成“坏态被显式失败”，证明根因仍在生产活跃，应从 `Later` 改回 `New`
+  - 2026-04-26 17:00-18:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6729-6761` 覆盖 `17:00`、`17:30` 与 `18:00-18:01` 三个连续窗口；`全天原油价格3小时播报`、`持仓重大事件心跳检测`、`ORCL 大事件监控`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 与多条破位预警在最新一小时全部仍落成 `noop + skipped_noop + delivered=0`
+    - 关键样本的 `detail_json` 仍明确保留结构化坏态，而不是恢复为稳定契约：
+      - `run_id=6729`（`2026-04-26T17:00:06.391824+08:00`，`全天原油价格3小时播报`）`parse_kind=PlainTextSuppressed`，`raw_preview` 仍以 `<think>` 开头解释“当前不是触发小时”
+      - `run_id=6734`（`2026-04-26T17:00:27.700264+08:00`，`TEM大事件心跳监控`）`parse_kind=PlainTextSuppressed`，`raw_chars=1882`
+      - `run_id=6739`（`2026-04-26T17:01:01.936928+08:00`，`持仓重大事件心跳检测`）`parse_kind=PlainTextSuppressed`，`raw_chars=2775`
+      - `run_id=6754`（`2026-04-26T18:00:11.706454+08:00`，`持仓重大事件心跳检测`）从 17:01 的 `PlainTextSuppressed` 漂移成 `JsonEmptyStatus`，`raw_preview` 仍先输出“这是一个心跳探针（heartbeat probe）请求”
+      - `run_id=6761`（`2026-04-26T18:00:54.100831+08:00`，`全天原油价格3小时播报`）继续为 `PlainTextSuppressed`，`raw_preview` 仍先展开 WTI/Brent 价格解释
+    - 结论：到 `2026-04-26 18:01` 为止，最新一小时虽然没有再升级出新的 `JsonUnknownStatus + execution_failed`，但 heartbeat 并未恢复为“首字符即 `{` 的单段 JSON”；坏态只是从显式失败回摆到 `PlainTextSuppressed/JsonEmptyStatus + noop` 的静默吸收，根因仍然活跃
+  - 2026-04-26 15:30-16:01 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 最近一小时没有新的直聊 `session_messages` 落库，最新真实异常继续集中在 heartbeat 链路；`run_id=6696-6717` 覆盖 `15:30` 与 `16:00-16:01` 两个窗口
+    - `15:30` 窗口里，`run_id=6696`（`持仓重大事件心跳检测`，`2026-04-26T15:30:09.293136+08:00`）从前一窗 `6694` 的 `PlainTextSuppressed + noop` 漂移成 `execution_failed + skipped_error + delivered=0`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=6696.detail_json` 明确记录 `parse_kind=JsonUnknownStatus`、`starts_with_json=false`，`raw_preview` 为 `<think>...</think>` 后再包一层 ```json {"status":"ok","timestamp":"2026-04-26T15:30:00+08:00","ready":true}```；这不是心跳契约允许的 `noop/triggered` 状态，却仍由同一公共协议漂移触发
+    - 同一 `15:30` 窗口其余 heartbeat 仍未恢复：`6704`（`RKLB异动监控`）与 `6705`（`TEM大事件心跳监控`）继续 `noop + skipped_noop`，说明不是整批 scheduler 停摆，而是坏态在同一批次继续分化为 `JsonUnknownStatus` 与 `PlainTextSuppressed`
+    - `16:00-16:01` 下一窗中，`run_id=6716`（`持仓重大事件心跳检测`）又回落成 `noop + skipped_noop + delivered=0`，但 `detail_json` 仍是 `parse_kind=PlainTextSuppressed`、`starts_with_json=false`、`raw_chars=7117`；`6707/6711/6714/6715/6717` 也全部只是继续 `noop + skipped_noop`
+    - 结论：到 `2026-04-26 16:01` 为止，heartbeat 结构化协议仍处于“上一窗升级为 `JsonUnknownStatus + execution_failed`，下一窗又退回 `PlainTextSuppressed + noop`”的抖动态；没有任何任务恢复成稳定纯 JSON 首包
+  - 2026-04-26 14:30-15:01 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `14:30` 窗口的 `run_id=6674-6684` 继续没有任何一条恢复成“首字符即 `{` 的单段 JSON”；`6675`（`全天原油价格3小时播报`）、`6680`（`RKLB异动监控`）、`6681`（`Monitor_Watchlist_11`）与 `6684`（`TEM大事件心跳监控`）继续落成 `PlainTextSuppressed`，`6676`（`TEM破位预警`）、`6678`（`小米破位预警`）与 `6682`（`ORCL 大事件监控`）继续为 `JsonEmptyStatus`
+    - `14:00` 窗口的 `run_id=6673`（`持仓重大事件心跳检测`）同样继续落成 `noop + skipped_noop`，`detail_json.scheduler.parse_kind=PlainTextSuppressed`，`raw_chars=2325`
+    - `15:00-15:01` 窗口里，除 `run_id=6693` 的 `小米破位预警` 升级成独立跟踪的 `max_iterations_exceeded:6` 外，`6694`（`持仓重大事件心跳检测`）与 `6695`（`全天原油价格3小时播报`）继续落成 `PlainTextSuppressed`，没有任何 heartbeat 恢复为稳定纯 JSON 首包
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 14:30:22.288-14:31:26.623`，`RKLB异动监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控` 与 `TEM大事件心跳监控` 连续记录 `starts_with_json=false parse_kind=PlainTextSuppressed`
+    - `2026-04-26 14:30:27.699-14:30:27.700`，`ORCL 大事件监控` 继续记录 `starts_with_json=false parse_kind=JsonEmptyStatus`
+    - `2026-04-26 15:00:30.877-15:01:03.536`，`RKLB异动监控`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 与 `全天原油价格3小时播报` 再次全部记录 `starts_with_json=false`，其中至少 5 条继续为 `PlainTextSuppressed`
+    - 结论：到 `2026-04-26 15:01` 为止，heartbeat 最近三窗仍没有任何稳定的纯 JSON 首包样本；坏态继续在 `PlainTextSuppressed` 与 `JsonEmptyStatus` 间漂移，且与 `max_iterations_exceeded:6` 的执行失败并存
+  - 2026-04-26 12:30-13:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `12:30` 窗口的 `run_id=6635-6640` 再次全量落成 `noop + skipped_noop + delivered=0`；其中 `run_id=6635`（`全天原油价格3小时播报`）、`6637`（`TEM破位预警`）与 `6639`（`CAI破位预警`）继续为 `PlainTextSuppressed`，`6638`（`TEM大事件心跳监控`）与 `6640`（`小米破位预警`）继续为 `JsonEmptyStatus`
+    - `13:00` 窗口的 `run_id=6641-6651` 同样没有任何一条恢复成“首字符即 `{` 的单段 JSON”；`6641`（`全天原油价格3小时播报`）、`6642`（`持仓重大事件心跳检测`）、`6643`（`TEM破位预警`）、`6648`（`TEM大事件心跳监控`）、`6650`（`ORCL 大事件监控`）与 `6651`（`小米破位预警`）继续落成 `PlainTextSuppressed`，`6644/6645/6646/6647/6649` 继续为 `JsonEmptyStatus`
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 12:30:11.227-12:30:13.829`，`TEM大事件心跳监控`、`CAI破位预警` 与 `小米破位预警` 连续三条仍以 `<think>...</think>` 开头；外层分别落成 `{\"triggered\":false,\"reason\":\"no_event\"}`、长段自由文本分析、以及 `{\"message\":\"noop\"...}`，全部不是契约要求的单段状态 JSON
+    - `2026-04-26 13:00:20.176-13:00:41.491`，`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控` 与 `小米破位预警` 继续在 `JsonEmptyStatus` / `PlainTextSuppressed` 间漂移；`持仓重大事件心跳检测` 的 `raw_preview` 甚至直接退化成自由文本 `系统运行正常。当前时间 2026-04-26 13:00:00`
+    - 结论：到 `2026-04-26 13:00` 为止，heartbeat 最新两窗仍没有任何稳定的纯 JSON 首包样本，且坏态已经覆盖“系统探针被答成自然语言”这类明显偏离心跳契约的返回；状态维持 `Fixing`、严重等级维持 `P2`
+  - 2026-04-26 11:30-12:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `11:30` 窗口的 `run_id=6612-6622` 再次没有任何一条恢复成“首字符即 `{` 的单段 JSON”；其中 `run_id=6622`（`小米破位预警`，`2026-04-26T11:30:30.668363+08:00`）继续落成 `noop + skipped_noop`，日志记录 `starts_with_json=false parse_kind=JsonEmptyStatus`
+    - `12:00` 窗口的 `run_id=6623-6633` 同样全量停留在 `noop + skipped_noop + delivered=0`；`run_id=6628`（`全天原油价格3小时播报`）、`6630`（`RKLB异动监控`）、`6631`（`ASTS 重大异动心跳监控`）与 `6632`（`TEM大事件心跳监控`）继续落成 `parse_kind=PlainTextSuppressed`，`run_id=6624`（`小米30港元破位预警`）与 `6633`（`ORCL 大事件监控`）继续是 `JsonEmptyStatus`
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 12:00:16.032-12:00:16.033`，`小米破位预警` 的 `raw_preview` 仍是 `<think>...</think>` 后拼接 `{\"code\":\"noop\",...}`，不是契约要求的单段状态 JSON
+    - `2026-04-26 12:00:23.551-12:00:23.553`，`全天原油价格3小时播报` 继续落成 `PlainTextSuppressed`，`raw_preview` 先长篇列出 WTI/Brent 数据与原因分析，再被静默吞掉
+    - `2026-04-26 12:00:24.803-12:00:24.804`，`Monitor_Watchlist_11` 继续把 ```json` 数组包在 `<think>` 后面，仍被判成 `JsonEmptyStatus`
+    - `2026-04-26 12:00:26.594-12:00:37.148`，`RKLB异动监控`、`ASTS 重大异动心跳监控` 与 `TEM大事件心跳监控` 连续三条都继续落成 `PlainTextSuppressed`
+    - `2026-04-26 12:00:43.817-12:00:43.818`，`ORCL 大事件监控` 仍是 `starts_with_json=false parse_kind=JsonEmptyStatus`
+    - 结论：到 `2026-04-26 12:00` 为止，heartbeat 最新两窗仍没有任何稳定的纯 JSON 首包样本，坏态继续在 `JsonEmptyStatus` 与 `PlainTextSuppressed` 间漂移；虽然这轮没有新增 `execution_failed`，但监控主链路仍建立在“错误输出被静默吸收”为 `noop` 的脆弱状态上
+  - 2026-04-26 10:30-11:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `10:30` 窗口的 `run_id=6590-6600` 继续全量落在 `starts_with_json=false` 坏态；其中 `run_id=6596`（`小米破位预警`，`2026-04-26T10:30:20.155971+08:00`）已从普通 `noop` 漂移到 `execution_failed + skipped_error`，`error_message=heartbeat 输出不是合法 JSON，任务已标记失败`，`parse_kind=JsonMalformed`
+    - 同一窗口 `run_id=6600`（`持仓重大事件心跳检测`，`2026-04-26T10:30:33.893069+08:00`）虽然业务语义上已整理出 ORCL 分析师评级摘要，但 `detail_json.raw_preview` 仍是 `<think>...</think>` 后拼接 `{"推送内容":[...]}`，缺少契约要求的 `status` 字段，最终仍被吸收为 `noop + skipped_noop`
+    - `11:00` 窗口的 `run_id=6601-6611` 再次没有任何一条恢复成“首字符即 `{` 的单段 JSON”；`run_id=6603/6605/6607/6609` 为 `JsonEmptyStatus`，`6604/6606/6608/6611` 为 `PlainTextSuppressed`
+    - `run_id=6610`（`ORCL 大事件监控`，`2026-04-26T11:00:31.515330+08:00`）进一步升级为 `execution_failed + skipped_error + delivered=0`，`parse_kind=JsonMalformed`，`raw_chars=2906`
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 10:30:20.155-10:30:20.156` 先记录 `parse_kind=JsonMalformed`、`malformed heartbeat json suppressed`，随后对 `小米破位预警` 直接 `parse failure escalated`
+    - `2026-04-26 11:00:31.513-11:00:31.516` 对 `ORCL 大事件监控` 再次重复同样的 `JsonMalformed -> parse failure escalated` 升级链路
+    - 结论：到 `2026-04-26 11:00` 为止，heartbeat 并未恢复为稳定的结构化契约输出，反而在 `JsonEmptyStatus` / `PlainTextSuppressed` 的长期漂移之外，新增多条 `JsonMalformed` 升级失败样本
+  - 2026-04-26 09:00-09:01 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6554-6563` 覆盖 `TEM大事件心跳监控`、`TEM破位预警`、CAI/小米破位、`全天原油价格3小时播报`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控` 与 `ASTS 重大异动心跳监控`；其中 `6554` 为 `JsonNoop`，`6555` 为 `JsonEmptyStatus`，`6559/6563` 为 `PlainTextSuppressed`，同窗仍没有任何一条恢复成“首字符即 `{` 的单段 JSON”。
+    - `run_id=6564`（`持仓重大事件心跳检测`，`2026-04-26T09:01:09.470901+08:00`）进一步升级为 `execution_failed + skipped_error + delivered=0`，`detail_json.scheduler.parse_kind=JsonUnknownStatus`，`raw_chars=9063`，`starts_with_json=false`
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 09:01:09.469-09:01:09.470` 同轮 `HeartbeatDiag` 先记录 `parse_kind=JsonUnknownStatus`，随后直接记录 `parse failure escalated`；说明坏态已经不只是静默 `noop`，而是会在同一根因下升级成显式执行失败
+    - 结论：到 `2026-04-26 09:01` 为止，heartbeat 最新窗口继续在 `JsonNoop`、`JsonEmptyStatus`、`PlainTextSuppressed` 与 `JsonUnknownStatus` 间漂移，结构化契约仍未恢复
+  - 2026-04-26 08:01 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6528-6538` 覆盖 `全天原油价格3小时播报`、`持仓重大事件心跳检测`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控` 与 `TEM大事件心跳监控`；11 条 heartbeat 再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6529`（`持仓重大事件心跳检测`，`2026-04-26T08:01:05.448274+08:00`）、`6532`（`TEM破位预警`，`2026-04-26T08:01:11.277000+08:00`）与 `6533`（`RKLB异动监控`，`2026-04-26T08:01:11.691249+08:00`）继续落成 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；其中 `6529` 明明已经输出一段完整 ```json``` `{"type":"noop","reason":"...下一批次检查窗口：08:30。"}`，仍因首包不是 `{` 被吸收到静默 skip。
+    - `run_id=6535`（`ORCL 大事件监控`，`2026-04-26T08:01:24.053354+08:00`）与 `6538`（`TEM大事件心跳监控`，`2026-04-26T08:01:34.709166+08:00`）进一步漂移到 `PlainTextSuppressed`，`raw_preview` 继续是整段价格、时间戳和新闻解释，而不是结构化状态。
+    - `run_id=6530`（`CAI破位预警`）、`6531`（`小米30港元破位预警`）、`6534`（`Monitor_Watchlist_11`）、`6536`（`小米破位预警`）与 `6537`（`ASTS 重大异动心跳监控`）同样统一保留 `starts_with_json=false`；最新整点后窗口仍没有任何一条恢复成“首字符即 `{` 的单段 JSON”样本。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 08:01:05.448-08:01:34.709` 同批 `HeartbeatDiag` 日志继续统一记录 `starts_with_json=false`；`job=ORCL 大事件监控` 的 `raw_chars=2213`、`job=TEM大事件心跳监控` 的 `raw_chars=2651` 与 `job=ASTS 重大异动心跳监控` 的 `raw_chars=3288` 说明坏态仍覆盖长篇自然语言解释，而不是少量格式噪音。
+    - 结论：到 `2026-04-26 08:01` 为止，heartbeat 最新窗口仍没有任何稳定的纯 JSON 首包样本，并继续在 `JsonEmptyStatus` 与 `PlainTextSuppressed` 两类坏态之间漂移；状态保持 `Fixing`、严重等级维持 `P2`。
+  - 2026-04-26 07:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6506-6516` 覆盖 `小米30港元破位预警`、`全天原油价格3小时播报`、小米/CAI/TEM 破位、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；11 条 heartbeat 再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6509`（`TEM破位预警`，`2026-04-26T07:00:09.520840+08:00`）与 `6513`（`RKLB异动监控`，`2026-04-26T07:00:25.137545+08:00`）继续落成 `parse_kind=JsonEmptyStatus`；`run_id=6506`（`小米30港元破位预警`）、`6507`（`全天原油价格3小时播报`）、`6510`（`CAI破位预警`）、`6512`（`ASTS 重大异动心跳监控`）、`6514`（`Monitor_Watchlist_11`）与 `6516`（`持仓重大事件心跳检测`）则继续漂移到 `PlainTextSuppressed`，说明最新整点窗口依旧没有任何“首字符即 `{`”的稳定结构化首包。
+    - `run_id=6508`（`小米破位预警`，`2026-04-26T07:00:08.825555+08:00`）虽被吸收到 `parse_kind=JsonNoop`，但 `raw_preview` 只返回“数据获取失败，无法判断当前价格状态”；同一时间窗 `sidecar.log` 的 `07:00:03.972-07:00:08.149` 已连续记录多次 `data_fetch` 成功，说明最新坏态不只是不输出纯 JSON，还会在已有行情结果时退化成假性“数据不可用” noop。
+    - `run_id=6511`（`ORCL 大事件监控`，`2026-04-26T07:00:14.460292+08:00`）落成 `parse_kind=ContextOverflowNoop`；`sidecar.log` 同秒明确记录本轮先命中 `LLM 错误: bad_request_error: invalid params, context window exceeds limit (2013)`，再被调度器吸收到 noop。该样本延续了既有“overflow 已被兜底、不再重开已修复缺陷”的结论，但也进一步证明当前线上仍依赖后台降级，而不是上游稳定履约结构化协议。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 07:00:06.874-07:00:44.268` 同批 `HeartbeatDiag` 日志继续统一记录 `starts_with_json=false`；其中 `job=持仓重大事件心跳检测` 的 `raw_chars=2058`、`job=TEM大事件心跳监控` 的 `raw_chars=2900`，表明坏态仍覆盖长篇自然语言解释，而不是少量格式毛刺。
+    - 结论：到 `2026-04-26 07:00` 为止，heartbeat 最新整点窗口仍没有任何稳定的纯 JSON 首包样本，并继续混合出现 `JsonEmptyStatus`、`PlainTextSuppressed`、假性“数据不可用” `JsonNoop` 与 `ContextOverflowNoop`；状态保持 `Fixing`、严重等级维持 `P2`。
+  - 2026-04-26 06:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6485-6494` 覆盖 CAI/小米/TEM 破位、`小米30港元破位预警`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；10 条 heartbeat 再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6485`（`CAI破位预警`，`2026-04-26T06:00:10.625453+08:00`）、`6488`（`Monitor_Watchlist_11`，`2026-04-26T06:00:27.082441+08:00`）、`6490`（`小米破位预警`，`2026-04-26T06:00:27.817699+08:00`）、`6492`（`ASTS 重大异动心跳监控`，`2026-04-26T06:00:35.845587+08:00`）、`6493`（`TEM大事件心跳监控`，`2026-04-26T06:00:45.266211+08:00`）与 `6494`（`持仓重大事件心跳检测`，`2026-04-26T06:01:17.036619+08:00`）统一记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；说明最新窗口仍没有任何“首字符即 `{`”的稳定结构化首包。
+    - `run_id=6486`（`TEM破位预警`，`2026-04-26T06:00:10.723642+08:00`）、`6489`（`RKLB异动监控`，`2026-04-26T06:00:27.595712+08:00`）与 `6491`（`ORCL 大事件监控`，`2026-04-26T06:00:35.729697+08:00`）继续漂移到 `PlainTextSuppressed`；`raw_preview` 明确显示模型先输出整段条件判断、新闻复盘和价格解释，再被调度器整体吞掉。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 06:00:10.624-06:01:17.035` 同批 `HeartbeatDiag` 日志继续统一记录 `starts_with_json=false`；其中 `job=持仓重大事件心跳检测` 的 `raw_chars=8381`、`job=TEM大事件心跳监控` 的 `raw_chars=5256`，表明坏态已经稳定扩展到长篇自然语言解释，而不是只在尾部多包一层 JSON。
+    - `2026-04-26 06:00:13.731-06:00:14.339` 同窗再次出现 Tavily `usage limit` 告警，但 `Monitor_Watchlist_11` / `RKLB异动监控` / `ORCL 大事件监控` 最终仍统一落成 `skipped_noop`；说明最近一小时没有形成新的独立发送故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 06:01` 为止，heartbeat 最新窗口仍没有任何稳定的纯 JSON 首包样本，且 `JsonEmptyStatus` 与 `PlainTextSuppressed` 两类坏态都在持续复现；状态保持 `Fixing`、严重等级维持 `P2`。
+  - 2026-04-26 05:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6463-6472` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测`；10 条 heartbeat 再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6467`（`RKLB异动监控`，`2026-04-26T05:00:22.060292+08:00`）与 `run_id=6471`（`TEM大事件心跳监控`，`2026-04-26T05:00:30.751077+08:00`）继续落成 `parse_kind=JsonEmptyStatus`；`raw_preview` 仍先在 `<think>` 中复盘新闻、价格与闭市时段判断，外层没有稳定的状态 JSON 首包。
+    - `run_id=6463`（`全天原油价格3小时播报`）、`6468`（`Monitor_Watchlist_11`）、`6470`（`ASTS 重大异动心跳监控`）、`6472`（`ORCL 大事件监控`）与 `6462`（`持仓重大事件心跳检测`）则继续漂移到 `PlainTextSuppressed`；尤其 `run_id=6462` 的 `raw_preview` 已直接生成“当前持仓 ASTS / RKLB / TEM / ORCL 的事件监控持续运行中，下次推送仅在出现高价值增量时触发”这类可读总结，但仍被当作静默 heartbeat 吞掉，说明解析器吸收的已不只是尾部 `{}`，而是整段自然语言结论。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 05:00:06.658-05:00:44.164` 同批 `HeartbeatDiag` 日志继续统一记录 `starts_with_json=false`；`job=持仓重大事件心跳检测`、`job=全天原油价格3小时播报`、`job=CAI破位预警`、`job=Monitor_Watchlist_11`、`job=ASTS 重大异动心跳监控` 与 `job=ORCL 大事件监控` 明确都落成 `parse_kind=PlainTextSuppressed`。
+    - `2026-04-26 05:00:13.736-05:00:14.407` 同窗再次连续出现 Tavily `usage limit` 告警，但 heartbeat 最终仍统一被兜底成 `skipped_noop`；说明最近一小时没有形成新的独立发送故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 05:00` 为止，heartbeat 坏态继续停留在“没有任何纯 JSON 首包样本”，且 `PlainTextSuppressed` 已吞掉完整自然语言结论；状态保持 `Fixing`、严重等级维持 `P2`。
+  - 2026-04-26 04:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6440-6450` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测`；其中除原油播报外，其余 10 条再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6448`（`ASTS 重大异动心跳监控`，`2026-04-26T04:00:37.758912+08:00`）`detail_json` 明确记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 外层仍是 `<think>...</think>`，但尾部已经产出 `{"event":"market_notification","symbol":"ASTS","triggered_rules":["rule_1_volatility","rule_2_fcc_grant","rule_2_satellite_mishap"],...}`，说明调度器仍在把非标准首包结构化结果当成静默 skip 处理，而不是拿到稳定契约。
+    - `run_id=6445`（`Monitor_Watchlist_11`）、`6449`（`ORCL 大事件监控`）、`6450`（`持仓重大事件心跳检测`）则继续漂移到 `PlainTextSuppressed`，说明本轮问题不再只是尾部 `{}` / `{"status":"noop"}`，而是整段分析文本直接被 suppress 后吞掉。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 04:00:25.039` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=PlainTextSuppressed`，仍先逐项比较 11 只股票触发价，再整体静默。
+    - `2026-04-26 04:00:37.757-04:00:37.758` `job=ASTS 重大异动心跳监控`：日志 raw preview 与 sqlite 一致，`triggered_rules` 已经落进尾部 JSON，但本轮仍 `skipped_noop`。
+    - `2026-04-26 04:00:53.881` `job=ORCL 大事件监控` 与 `04:00:56.036` `job=持仓重大事件心跳检测`：同样退化成 `PlainTextSuppressed`，最新窗口没有任何“首字符即 `{` 的单段 JSON”样本。
+    - 同一时间窗 `04:00:17.xxx` 与 `04:00:30.xxx` 再次连续出现 Tavily `usage limit` 告警，但 heartbeat 最终仍被吸收到 `PlainTextSuppressed` / `JsonEmptyStatus` 兜底路径；说明最近一小时没有形成新的独立发送故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 04:00` 为止，heartbeat 不仅未恢复成稳定的单段 JSON 首包，坏态还从 `JsonNoop/JsonEmptyStatus` 继续扩展到 `PlainTextSuppressed`；当前仍应保持 `Fixing`，但不能视为接近修复。
+  - 2026-04-26 03:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6418-6428` 覆盖 CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`持仓重大事件心跳检测`、`RKLB异动监控` 与原油播报；除原油播报外，其余 10 条再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6419`（`Monitor_Watchlist_11`）、`6423`（`ORCL 大事件监控`）、`6424`（`ASTS 重大异动心跳监控`）、`6427`（`持仓重大事件心跳检测`）`detail_json` 继续统一记录 `parse_kind=JsonNoop`、`starts_with_json=false`；其中 ASTS 的最新 `raw_preview` 仍先复盘 `最新可得价格是 4 月 25 日收盘价` 与重大事件条件，再靠尾部 JSON 兜底静默。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 03:00:09.999` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonNoop`，逐项价格比较仍先写在 `<think>` 中。
+    - `2026-04-26 03:00:21.632-03:00:24.397` `job=ORCL 大事件监控` 与 `job=ASTS 重大异动心跳监控`：同样继续以 `<think>` 分析开头，再尾部收口成 noop。
+    - `2026-04-26 03:00:43.465` `job=持仓重大事件心跳检测`：`raw_chars=4271`，整段多标的新闻/价格复盘后仍只被吸收成 `JsonNoop`。
+    - 同一时间窗 `03:00:11.xxx` 再次连续出现 Tavily `usage limit` 告警，但 heartbeat 最终仍被吸收到 `JsonNoop` 兜底路径；说明最近一小时没有形成新的独立投递故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 03:00` 为止，最新窗口依旧没有任何“首字符即 `{` 的单段 JSON”稳定样本；状态与严重等级保持不变。
+  - 2026-04-26 02:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6396-6406` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控` 与 `持仓重大事件心跳检测`；其中除 `run_id=6406` 外，其余 10 条再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=6406`（`持仓重大事件心跳检测`，`2026-04-26T02:01:21.369126+08:00`）虽然最终落成 `completed + sent + delivered=1`，但 `detail_json.scheduler.parse_kind=JsonTriggered` 且 `starts_with_json=false`，说明成功送达样本也仍依赖非 JSON 首包。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 02:00:20.097` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，仍先写大段时间换算和价格分析，再尾部补 `{}`。
+    - `2026-04-26 02:01:17.634` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonTriggered`，`raw_preview` 仍以 `<think>` 长段分析 RKLB 盘前跌幅与 Blue Origin 竞争动态开头，最后才抽取送达正文。
+    - 同一时间窗 `02:00:43.xxx` 再次连续出现 Tavily `usage limit` 告警，但 heartbeat 最终仍被吸收到 `JsonEmptyStatus` / `JsonTriggered` 兜底路径；说明最近一小时没有形成新的独立投递故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 02:00` 为止，heartbeat 最新窗口依旧没有任何“首字符即 `{` 的单段 JSON”稳定样本；当前只是解析器继续吸收漂移输出，状态与严重等级保持不变。
+  - 2026-04-26 01:00 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6374-6384` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测`，11 条 heartbeat 全部再次落成 `noop + skipped_noop + delivered=0`。
+    - 其中 `run_id=6379`（`Monitor_Watchlist_11`）、`run_id=6381`（`小米破位预警`）、`run_id=6382`（`TEM大事件心跳监控`）、`run_id=6383`（`ORCL 大事件监控`）继续落成 `parse_kind=JsonEmptyStatus`；其余样本也统一保留 `starts_with_json=false`。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-26 01:00:08.930` `job=全天原油价格3小时播报`：`starts_with_json=false`、`parse_kind=JsonNoop`，仍以 `<think>` 包裹“当前小时不在触发列表”分析后再补 `{"status":"noop"}`。
+    - `2026-04-26 01:00:33.949` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，逐项股票触发价比较仍先写在 `<think>` 中，外层只剩 `{}`。
+    - `2026-04-26 01:00:40.631` `job=TEM大事件心跳监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，新闻和价格分析仍先输出自由文本，再由尾部 JSON 兜底。
+    - `2026-04-26 01:00:53.143` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，7k+ 字 raw preview 仍以前置 `<think>` 分析开头。
+    - `2026-04-26 01:00:59.490` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonNoop`，继续先复盘旧新闻和价格，再在尾部给出 noop。
+    - 同一时间窗 `01:00:25.xxx` 还连续出现 Tavily `usage limit` 告警，但所有 heartbeat 最终都被吸收到 `noop + skipped_noop`；说明最近一小时没有形成新的独立投递故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-26 01:00` 为止，heartbeat 最新窗口依旧没有任何“首字符即 `{` 的单段 JSON”稳定样本；当前只是解析器继续吸收漂移输出，状态与严重等级保持不变。
+  - 2026-04-25 22:30-23:01 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6320` `Monitor_Watchlist_11`、`run_id=6321` `持仓重大事件心跳检测`、`run_id=6322` `ORCL 大事件监控` 在 `22:30` 这一批再次全部落成 `noop + skipped_noop + delivered=0`；`run_id=6334`、`6335` 在 `23:00` 下一批继续落成同一结果。
+    - 同批 `run_id=6315-6325` 与 `6326-6335` 还覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 等 heartbeat；除 `23:01` 的 `run_id=6337` 外，没有任何一条恢复成“首字符即 `{` 的单段 JSON”稳定样本。
+    - `run_id=6337`（`持仓重大事件心跳检测`，`2026-04-25T23:01:25.769298+08:00`）虽然最终落成 `completed + sent + delivered=1`，但 `detail_json.scheduler.parse_kind=JsonTriggered` 且 `starts_with_json=false`，`raw_preview` 仍以 `<think>` 长段分析开头后再抽取触发正文，说明成功送达并不代表上游契约已恢复。
+    - `data/runtime/logs/web.log.2026-04-25`
+    - `2026-04-25 22:30:22.508` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonEmptyStatus`，先展开逐项价格比较，再把 `{}` 留在尾部。
+    - `2026-04-25 22:30:27.582` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonNoop`，明明同批已经拿到 ORCL 新闻与上轮提醒时间，仍只能靠尾部 JSON 兜底。
+    - `2026-04-25 23:00:31.886` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonNoop`，继续先写价格/时间戳推理，再尾部补状态。
+    - `2026-04-25 23:01:23.829` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonTriggered`，同样以 `<think>` 开头，只是这次尾部 JSON 被解析为触发并成功送达。
+    - 结论：到 `2026-04-25 23:01` 为止，heartbeat 公共输出仍持续依赖“自由文本/`<think>` + 尾部 JSON”兜底；22:30 的静默跳过与 23:01 的成功送达共存，说明解析器只是在吸收漂移，不能视为结构化契约已经恢复。
+  - 2026-04-25 21:01-21:32 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=6286` `Monitor_Watchlist_11`、`run_id=6287` `ORCL 大事件监控`、`run_id=6291` `持仓重大事件心跳检测` 在 `21:01` 这一批全部落成 `noop + skipped_noop + delivered=0`；`run_id=6299`、`6300`、`6302` 在 `21:31-21:32` 下一批再次全部落成同一结果。
+    - 同批 `run_id=6292-6301` 还覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 等 heartbeat；除 21:00 整点原油任务外，其余任务依旧没有任何一条恢复成“纯 JSON 首包 + 明确状态”的稳定样本。
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-25 21:01:46.027` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonNoop`，`raw_preview` 继续以 `<think>` 大段英文分析开头。
+    - `2026-04-25 21:31:17.525` `job=ORCL 大事件监控`：`starts_with_json=false`、`parse_kind=JsonNoop`，先输出价格和涨跌幅推理，再在尾部补状态 JSON。
+    - `2026-04-25 21:31:19.475` `job=Monitor_Watchlist_11`：`starts_with_json=false`、`parse_kind=JsonNoop`，逐项 ticker 检查仍写在 `<think>` 中。
+    - `2026-04-25 21:32:06.156` `job=持仓重大事件心跳检测`：`starts_with_json=false`、`parse_kind=JsonNoop`，在补跑 `web_search` / `data_fetch` 后仍靠尾部 JSON 兜底。
+    - 同窗口 `21:31:18-21:31:40` 还连续出现 Tavily `usage limit` 告警，但最终仍只被归并成 `noop + skipped_noop`；说明本轮没有形成新的独立发送故障，主问题仍是 heartbeat 公共 JSON 契约持续漂移。
+    - 结论：到 `2026-04-25 21:32` 为止，最新一小时 heartbeat 结构化输出仍没有任何样本恢复成“首字符即 `{` 的单段 JSON”；当前只是解析器继续吸收上游结构漂移，状态与严重等级保持不变。
+  - 2026-04-24 20:01-20:02 最新巡检样本：
+    - `data/sessions.sqlite3` -> `cron_job_runs`
+    - `run_id=5703` `ORCL 大事件监控`、`run_id=5708` `Monitor_Watchlist_11`、`run_id=5713` `持仓重大事件心跳检测` 在 `19:31` 之后的下一批最新窗口里再次全部落成 `noop + skipped_noop + delivered=0`
+    - 同批 `run_id=5704-5714` 还覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 等 heartbeat；最新窗口没有任何一条恢复成“纯 JSON 首包 + 明确状态”的稳定样本
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-24 20:01:08.768` `session=Actor_feishu__direct__ou_5f995a704ab20334787947a366d62192f7` 相关调度链路继续出现 `runner.stage=acp.usage`；同窗口 heartbeat 侧最新日志仍保持 `starts_with_json=false`
+    - `2026-04-24 20:01:56.428` 对应 `持仓重大事件心跳检测`、`2026-04-24 20:02:10.654` 对应 `ORCL 大事件监控` 的最新台账依旧只收口为 `noop + skipped_noop`，说明解析器仍在兜底上游输出漂移，而不是上游契约已恢复
+    - 结论：到 `20:02` 为止，heartbeat 结构化输出仍没有任何样本恢复成“首字符即 `{` 的单段 JSON”；状态与严重等级保持不变
+  - 2026-04-24 19:01 最新巡检样本：
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-24 19:01:19.361` `job=ORCL 大事件监控`，`parse_kind=JsonNoop`、`starts_with_json=false`，`raw_preview` 继续以 `<think>` 长段英文推理开头，随后才在尾部补 noop 判定
+    - `2026-04-24 19:01:23.197` `job=Monitor_Watchlist_11`，`parse_kind=JsonNoop`、`starts_with_json=false`，逐项股票触发价比较仍先写在 `<think>` 中，未恢复为单段 JSON 首包
+    - `2026-04-24 19:01:34.441` `job=持仓重大事件心跳检测` 再次落成 `JsonNoop`、`starts_with_json=false`；本轮甚至没有像 17:31 那样触发可见提醒，说明结构化收口仍不稳定
+    - `2026-04-24 19:01:04.808` 同批 `全天原油价格3小时播报` 仍是 `<think> ... {"status":"noop"}`，`parse_kind=JsonNoop`
+    - 结论：到 `19:01` 为止，最新整点 heartbeat 仍没有任何样本恢复成“首字符即 `{` 的单段 JSON”；当前只是解析器继续吸收上游结构漂移，状态与严重等级保持不变
+  - 2026-04-24 17:31-18:01 最新巡检样本：
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-24 17:31:17.283` `job=RKLB异动监控`，`parse_kind=JsonNoop`、`starts_with_json=false`，`raw_preview` 仍以 `<think>` 长段新闻/价格分析开头，再由尾部 JSON 兜底
+    - `2026-04-24 17:31:20.297` `job=Monitor_Watchlist_11`，`parse_kind=JsonEmptyStatus`、`starts_with_json=false`，逐项股票检查仍写在 `<think>` 中，外层没有稳定首包 JSON
+    - `2026-04-24 17:31:47.727` `job=持仓重大事件心跳检测` 虽然 `parse_kind=JsonTriggered` 并成功送达，但 `starts_with_json=false`，送达正文仍来自 `<think>...JSON` 尾部抽取
+    - `2026-04-24 18:01:09.308` `job=小米30港元破位预警`、`2026-04-24 18:01:10.455` `job=CAI破位预警`、`2026-04-24 18:01:11.833` `job=TEM破位预警` 均继续落成 `JsonNoop + starts_with_json=false`，说明简单阈值类 heartbeat 也没有恢复为纯 JSON 首包
+    - `2026-04-24 18:01:23.062` `job=Monitor_Watchlist_11` 再次落成 `JsonEmptyStatus`、`starts_with_json=false`；`2026-04-24 18:01:23.737` `job=ASTS 重大异动心跳监控` 仍是 `JsonNoop`、`starts_with_json=false`
+    - 结论：到 `18:01` 为止，heartbeat 结构化输出仍持续依赖解析器从 `<think>` 后抽取尾部 JSON；最新一小时没有任何样本恢复成“首字符即 `{` 的单段 JSON”，状态与严重等级保持不变
+  - 2026-04-24 16:31-16:32 最新巡检样本：
+    - `data/runtime/logs/sidecar.log`
+    - `2026-04-24 16:31:07.407` `job=全天原油价格3小时播报`，`parse_kind=JsonNoop`、`starts_with_json=false`，`raw_preview` 仍是 `<think>` 长文先解释时间条件，尾部再补 `{"status":"noop"}`
+    - `2026-04-24 16:31:10.028` `job=CAI破位预警`，`parse_kind=JsonNoop`、`starts_with_json=false`，`raw_preview` 仍是 `<think>` 包裹的逐项价格判断
+    - `2026-04-24 16:31:30.943` `job=ASTS 重大异动心跳监控`，`parse_kind=JsonNoop`、`starts_with_json=false`，英文长段分析在前，再由尾部 JSON 被解析器兜底
+    - `2026-04-24 16:31:42.239` `job=持仓重大事件心跳检测`，`parse_kind=JsonNoop`、`starts_with_json=false`，仍先输出多标的新闻/价格复盘，再由尾部 JSON 收口
+    - `2026-04-24 16:32:04.620` `job=ORCL 大事件监控` 虽然 `parse_kind=JsonTriggered` 并成功送达，但 `starts_with_json=false`，送达正文仍来自 `<think>...JSON` 尾部抽取，不是稳定的纯 JSON 首包
+    - 结论：到 16:32 为止，heartbeat 公共输出契约仍未恢复成“首字符即 `{` 的单段 JSON”；当前只是解析器继续吸收结构漂移，状态与严重等级不变
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 15:31-16:01 最新巡检样本：
+    - `run_id=5605-5615` 对应 `15:31` 整批 heartbeat，以及 `run_id=83444-83504` 对应 `16:01` 下一批最新 `HeartbeatDiag` 日志，继续覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`。
+    - `cron_job_runs` 显示 `15:31` 这一批除非触发小时的原油任务外，其余 heartbeat 再次全部落成 `noop + skipped_noop + delivered=0`；最新窗口里没有任何一条恢复成“纯 JSON 首包 + 明确状态”的稳定形态。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 15:31:06-15:32:09` 与 `16:01:09-16:01:21` 连续记录 `starts_with_json=false`；虽然 `RKLB异动监控` / `Monitor_Watchlist_11` 已从上一轮的 `JsonEmptyStatus` 暂时回落为 `JsonNoop`，但 `raw_preview` 仍统一以前置 `<think>` 长文分析开头，再由尾部 `{"status":"noop"}` 被解析器兜底。
+    - `run_id=5613`（`ORCL 大事件监控`）与 `16:01:11` 的同任务最新日志仍先长篇复述“用户 wants to monitor ORCL for specific triggers”，再在尾部补 noop；`run_id=5615`（`持仓重大事件心跳检测`）与 `15:32:09` 的同任务日志也继续把多标的新闻/价格复盘写在 `<think>` 里，最后才被收口为 `JsonNoop`。
+    - 结论：最近一小时内虽然 `JsonEmptyStatus` 样本数下降，但 heartbeat 公共输出契约仍未恢复为纯 JSON 首包；当前属于“解析器继续吸收结构漂移”的延续态，不足以调整状态或严重等级。
+  - 2026-04-24 14:30-15:01 最新巡检样本：
+    - `run_id=5583-5594` 对应 `14:30` 整批 heartbeat，除 `run_id=5583` 的 `全天原油价格3小时播报` 因非触发小时落成 `noop + skipped_noop` 外，CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测` 再次全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=5594-5601` 对应 `15:01` 下一批里，除 `run_id=5602` 的 `全天原油价格3小时播报` 触发送达外，其余 heartbeat 再次全部是 `noop + skipped_noop`；最新整点窗口仍没有恢复任何“纯 JSON 首包 + 明确状态”的稳定样本。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 14:30:09-14:30:39` 与 `15:01:06-15:01:31` 连续记录 `starts_with_json=false`；`run_id=5588`（`RKLB异动监控`）与 `run_id=5599`（`Monitor_Watchlist_11`）再次出现 `parse_kind=JsonEmptyStatus` 且正文仍是 `<think> ... {}`，`run_id=5594`（`ORCL 大事件监控`）则在 13:30 已触发过一次后，15:01 又退回 `<think>` 长文分析并被 `JsonNoop` 静默吞掉。
+    - 同批 `2026-04-24 15:01:19-15:01:32` 还重复出现 Tavily `usage limit` 告警，但 `ASTS 重大异动心跳监控`、`RKLB异动监控` 与 `Monitor_Watchlist_11` 最终仍被解析成 `JsonNoop/JsonEmptyStatus`；说明最近一小时主问题仍是 heartbeat 公共 JSON 契约持续漂移，而不是新的独立发送故障。
+    - 结论：直到 `2026-04-24 15:01`，heartbeat 公共输出仍没有恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 13:31-14:01 最新巡检样本：
+    - `run_id=5571` 对应 `13:31` 的 `持仓重大事件心跳检测`，以及 `run_id=5572-5581` 对应 `14:01` 下一批 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`小米30港元破位预警`、`TEM大事件心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控` 与 `ORCL 大事件监控`，全部再次落成 `noop + skipped_noop + delivered=0`。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 14:01:06-14:01:25` 连续记录 `starts_with_json=false`；`run_id=5572`（`全天原油价格3小时播报`）继续先解释“14 不在 [0, 3, 6, 9, 12, 15, 18, 21]”再尾部补 noop，`run_id=5574`（`小米破位预警`）再次出现 `parse_kind=JsonEmptyStatus` 且正文是 `<think> ... {}`，`run_id=5577`（`TEM大事件心跳监控`）、`run_id=5579`（`Monitor_Watchlist_11`）、`run_id=5580`（`ASTS 重大异动心跳监控`）与 `run_id=5581`（`ORCL 大事件监控`）继续先输出长段自由文本分析，再被 `JsonNoop` / `JsonEmptyStatus` 兜底跳过。
+    - 这批样本里既有中文模板，也有英文模板（如 `TEM大事件心跳监控`、`RKLB异动监控`、`ASTS 重大异动心跳监控`），说明问题不是某个单独 heartbeat prompt 偶发失手，而是最近一小时 heartbeat 公共结构化协议仍持续退化为 `<think>` 或自由文本首包。
+    - 结论：直到 `2026-04-24 14:01`，heartbeat 公共输出仍没有恢复成“纯 JSON 首包 + 明确状态”的稳定形态；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 12:30-13:00 最新巡检样本：
+    - `run_id=5539-5549` 对应 `12:30` 整批 heartbeat，`全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控` 与 `持仓重大事件心跳检测` 全部再次落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=5550-5560` 对应 `13:00` 下一批里，上述 heartbeat 再次整批 `noop + skipped_noop`；最近一小时没有任何 heartbeat 恢复为“纯 JSON 首包 + 明确状态”的稳定形态。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 13:00:09-13:00:48` 连续记录 `starts_with_json=false`；`run_id=5551`（`全天原油价格3小时播报`）继续先解释“13 不在 [0, 3, 6, 9, 12, 15, 18, 21]”再尾部补 noop，`run_id=5553`（`小米30港元破位预警`）再次出现 `parse_kind=JsonEmptyStatus` 且正文是 `<think> ... {}`，`run_id=5555`（`Monitor_Watchlist_11`）与 `run_id=5558`（`持仓重大事件心跳检测`）继续先输出长段自由文本分析再被 `JsonNoop` 兜底跳过。
+    - 同批 `2026-04-24 13:00:15-13:00:33` 还重复出现 Tavily `usage limit` 告警，但 `RKLB异动监控`、`ORCL 大事件监控`、`持仓重大事件心跳检测` 最终仍被解析成 `JsonNoop`；说明最新窗口的主问题仍是 heartbeat 公共 JSON 契约持续漂移，而不是新的独立发送故障。
+    - 结论：直到 `2026-04-24 13:00`，heartbeat 公共输出仍没有恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 11:30-12:01 最新巡检样本：
+    - `run_id=5516-5526` 对应 `11:30` 整批 heartbeat，`全天原油价格3小时播报`、CAI/小米/TEM 破位、`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`RKLB异动监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测` 全部再次落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=5527-5536` 对应 `12:01` 下一批里，上述 heartbeat 再次整批 `noop + skipped_noop`；只有 `run_id=5537` 的 `全天原油价格3小时播报` 被解析为 `completed + sent`，但它同样不是纯 JSON 首包。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 12:01:08-12:01:22` 连续记录 `starts_with_json=false`；`run_id=5530`（`小米破位预警`）再次出现 `parse_kind=JsonEmptyStatus` 且正文是 `<think> ... {}`，`run_id=5532`（`RKLB异动监控`）与 `run_id=5535`（`ORCL 大事件监控`）继续先输出长段自由文本分析再被 `JsonEmptyStatus/JsonNoop` 兜底跳过。
+    - `run_id=5537`（`全天原油价格3小时播报`）虽然成功送达，但日志 `2026-04-24 12:01:49.827-12:01:49.828` 仍显示 `parse_kind=JsonTriggered`、`starts_with_json=false`，说明触发型 heartbeat 依旧依赖 `<think> ... JSON` 尾部抽取，而不是恢复为稳定的纯 JSON 首包。
+    - 结论：直到 `2026-04-24 12:01`，heartbeat 公共输出仍没有恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 10:30-11:00 最新巡检样本：
+    - `run_id=5494-5503` 对应 `10:30` 整批 heartbeat，除 `run_id=5504` 的 `ORCL 大事件监控` 触发送达外，其余任务继续全部落成 `noop + skipped_noop + delivered=0`；其中 `run_id=5499`（`RKLB异动监控`）与 `run_id=5501`（`TEM大事件心跳监控`）再次出现 `parse_kind=JsonEmptyStatus`，说明结构化状态仍在不同模板间抖动。
+    - `run_id=5505-5515` 对应 `11:00` 下一批里，除 `run_id=5515` 的 `持仓重大事件心跳检测` 触发送达外，其余 heartbeat 再次全部是 `noop + skipped_noop`；`run_id=5514`（`ORCL 大事件监控`）刚在 10:31 送达过同一 ORCL 事件，11:00 这一轮又退回 `parse_kind=JsonEmptyStatus`，表明上游输出契约没有稳定恢复。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 10:30:08-10:30:43` 与 `11:00:10-11:00:41` 连续记录 `starts_with_json=false`；`run_id=5494`（`全天原油价格3小时播报`）、`run_id=5496`（`小米30港元破位预警`）、`run_id=5500`（`Monitor_Watchlist_11`）、`run_id=5503`（`ASTS 重大异动心跳监控`）、`run_id=5514`（`ORCL 大事件监控`）等样本的 `raw_preview` 仍统一以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop` / `JsonEmptyStatus` / `JsonTriggered` 由解析器兜底。
+    - `run_id=5504`（`ORCL 大事件监控`）与 `run_id=5515`（`持仓重大事件心跳检测`）虽然成功送达，但日志仍显示送达正文来自 `starts_with_json=false` 的 `<think>...JSON` 尾部抽取，不是稳定的纯 JSON 首包。
+    - 结论：直到 11:00，heartbeat 公共输出仍没有恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - 2026-04-24 09:00-10:00 最新巡检样本：
+    - `run_id=5457-5466` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控` 与 `Monitor_Watchlist_11`；除 `run_id=5462` 的 `全天原油价格3小时播报` 触发送达外，其余 heartbeat 在 `09:00-09:01` 这一批继续全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=5471-5481` 对应 `09:30` 下一批里，除 `run_id=5481` 的 `持仓重大事件心跳检测` 触发送达 ORCL 融资压力提醒外，其余 heartbeat 再次全部是 `noop + skipped_noop`；说明问题没有在 09:00 之后自然收口。
+    - `run_id=5483-5493` 对应 `10:00` 最新窗口里，`全天原油价格3小时播报`、CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`持仓重大事件心跳检测` 与 `ASTS 重大异动心跳监控` 再次全部落成 `noop + skipped_noop`，没有任何一条恢复成纯 JSON 首包。
+    - `data/runtime/logs/web.log.2026-04-24` 在 `09:00:12-09:00:14`、`09:30:24-09:30:49` 与 `10:00:10-10:00:49` 连续记录 `starts_with_json=false`；`run_id=5462`（`全天原油价格3小时播报`）和 `run_id=5481`（`持仓重大事件心跳检测`）虽然送达成功，但分别是 `parse_kind=JsonTriggered`、`starts_with_json=false`，`raw_preview` 仍以前置 `<think>` 推理开头，再由解析器从尾部抽取状态与正文。
+    - `10:00` 最新一批中，`run_id=5483`（`全天原油价格3小时播报`）继续先解释“10 不在 [0, 3, 6, 9, 12, 15, 18, 21]”后再补 `{"status":"noop"}`；`run_id=5485`（`小米破位预警`）明确写出“数据获取失败。按照规则，我无法确认条件是否满足，应该返回noop”；`run_id=5488`（`Monitor_Watchlist_11`）与 `run_id=5489`（`RKLB异动监控`）仍先长篇比较价格/新闻条件，再被后台静默吞掉。
+    - 结论：直到 10:00，这条缺陷仍表现为“上游输出契约持续漂移，后台解析器被迫兜底吸收”；即便偶尔有 `JsonTriggered` 送达，heartbeat 公共输出也没有恢复成“纯 JSON 首包 + 明确状态”，状态继续保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 07:30-08:01 最新巡检样本：
+    - `run_id=5418-5426` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；除 `run_id=5427` 的 ORCL 触发外，其余 heartbeat 在 `07:31` 这一批仍全部落成 `noop + skipped_noop + delivered=0`。
+    - `run_id=5428-5437` 对应 `08:01` 下一批里，除 `run_id=5438` 的 `持仓重大事件心跳检测` 触发外，其余 heartbeat 再次全部是 `noop + skipped_noop`；说明问题并未在 07:31 后自然收口。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 07:31:05-07:31:19` 与 `08:01` 同批继续记录 `starts_with_json=false`；`run_id=5423`（`RKLB异动监控`）和 `run_id=5425`（`Monitor_Watchlist_11`）仍是 `parse_kind=JsonEmptyStatus`，其余样本继续依赖 `JsonNoop` / `JsonTriggered` 从 `<think>...JSON` 尾部兜底。
+    - `run_id=5418`（`全天原油价格3小时播报`，`2026-04-24T07:31:06.437118+08:00`）与 `run_id=5428`（同任务，`2026-04-24T08:01:07.155201+08:00`）都继续落成 `noop + skipped_noop`；其中 07:31 的 `raw_preview` 先长篇解释“当前小时数 7、分钟数 30，不满足播报条件”，而不是直接输出纯 JSON 首包。
+    - `run_id=5438`（`持仓重大事件心跳检测`，`2026-04-24T08:01:43.755453+08:00`）虽然成功送达 `ASTS - Portnoy Law Firm 证券欺诈调查`，但 `detail_json.scheduler.parse_kind=JsonTriggered`、`starts_with_json=false`，`raw_preview` 仍以前置 `<think>` 推理开头，说明触发型 heartbeat 也没有恢复为纯 JSON 首包。
+    - 结论：直到 08:01，heartbeat 公共输出仍未恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 06:30-07:01 最新巡检样本：
+    - `run_id=5395-5404` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控` 与 `ASTS 重大异动心跳监控`；`06:30` 这一批继续全部落成 `noop + skipped_noop + delivered=0`。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 06:30:07-06:30:33` 连续记录 `starts_with_json=false`；`run_id=5400`（`RKLB异动监控`）和 `run_id=5404`（`ASTS 重大异动心跳监控`）甚至再次落成 `parse_kind=JsonEmptyStatus`，其余样本则继续靠 `JsonNoop` 从 `<think>...{"status":"noop"}` 尾部兜底。
+    - `run_id=5402`（`Monitor_Watchlist_11`，`2026-04-24T06:30:26.976532+08:00`）继续逐项解释 11 只股票的当前价与触发价比较，但最终仍是 `parse_kind=JsonNoop`、`starts_with_json=false`，不是纯 JSON 首包。
+    - `run_id=5400`（`RKLB异动监控`，`2026-04-24T06:30:23.036924+08:00`）与 `run_id=5404`（`ASTS 重大异动心跳监控`，`2026-04-24T06:30:33.347345+08:00`）都继续落成 `parse_kind=JsonEmptyStatus`；模型先长篇分析新闻、价格与时间戳，再由后台静默跳过。
+    - `07:00-07:01` 下一批 `run_id=5406-5415` 仍普遍是 `starts_with_json=false`；`run_id=5410`（`小米破位预警`）和 `run_id=5414`（`RKLB异动监控`）再次出现 `parse_kind=JsonEmptyStatus`，说明问题没有在 06:30 后自然收口。
+    - 结论：直到 07:01，heartbeat 公共输出仍未恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器持续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 05:30-06:01 最新巡检样本：
+    - `run_id=5373-5394` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；05:30 与 06:00 两个窗口仍以 `noop + skipped_noop` 为主，仅 `run_id=5383`（`ASTS 重大异动心跳监控`）和 `run_id=5394`（`全天原油价格3小时播报`）触发送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 05:30:06-05:30:38` 与 `06:00:10-06:00:57` 连续记录 `starts_with_json=false`；`全天原油价格3小时播报`、`持仓重大事件心跳检测`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `ASTS 重大异动心跳监控` 的 `raw_preview` 仍以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop`、`JsonEmptyStatus` 或 `JsonTriggered` 被解析器兜底。
+    - `run_id=5389`（`Monitor_Watchlist_11`，`2026-04-24T06:00:24.097404+08:00`）继续落成 `noop + skipped_noop`，sqlite 明确记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型先逐项解释 11 只股票的收盘快照与触发价对比，再由后台静默吞掉。
+    - `run_id=5391`（`TEM大事件心跳监控`，`2026-04-24T06:00:24.716045+08:00`）同样是 `noop + skipped_noop`，且 `detail_json` 记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型先复盘 `USC` 合作、AACR 时间窗与价格跌幅，再让解析器决定本轮静默。
+    - `run_id=5393`（`持仓重大事件心跳检测`，`2026-04-24T06:00:41.033112+08:00`）仍为 `parse_kind=JsonNoop`、`starts_with_json=false`；原始输出先长篇回顾 ASTS / RKLB / TEM / ORCL 的历史快照，再尾部补 noop。
+    - `run_id=5394`（`全天原油价格3小时播报`，`2026-04-24T06:00:59.865125+08:00`）虽然 `completed + sent + delivered=1`，但 `detail_json.scheduler.raw_preview` 仍以 `<think>` 开头，并靠 `JsonTriggered` 从尾部抽取正文；说明即使成功送达型 heartbeat，在 06:00 也没有恢复成纯 JSON 首包。
+    - 结论：直到 06:00，heartbeat 公共输出契约仍没有恢复成“纯 JSON 首包 + 明确状态”；当前只是解析器继续吸收结构漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 04:30-05:00 最新巡检样本：
+    - `run_id=5349-5372` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`RKLB异动监控`、`Monitor_Watchlist_11`、`持仓重大事件心跳检测`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 与 `ORCL 大事件监控`；04:30 与 05:00 两个窗口仍以 `noop + skipped_noop` 为主，仅 `run_id=5356`（`ORCL 大事件监控`）在 04:30 触发送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 04:30:54`、`05:00:07`、`05:00:09`、`05:00:14`、`05:00:21`、`05:00:24`、`05:00:30`、`05:00:39` 与 `05:00:48` 连续记录 `starts_with_json=false`；`全天原油价格3小时播报`、小米/CAI/TEM 破位、`RKLB异动监控`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 与 `持仓重大事件心跳检测` 的 `raw_preview` 仍以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop` 或 `JsonEmptyStatus` 被解析器兜底。
+    - `run_id=5361`（`全天原油价格3小时播报`，`2026-04-24T05:00:07.192109+08:00`）日志明确记录 `parse_kind=JsonNoop`、`starts_with_json=false`，模型先解释“当前小时数 5 不在 [0,3,6,9,12,15,18,21] 中”，再尾部补 `{\"status\":\"noop\"}`；即使最简单的时间门控任务也没有恢复成纯 JSON 首包。
+    - `run_id=5368`（`Monitor_Watchlist_11`，`2026-04-24T05:00:30.958241+08:00`）继续落成 `noop + skipped_noop`，日志记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型先长篇换算 quote timestamp、逐项比较触发价，再由后台静默吞掉。
+    - `run_id=5369`（`持仓重大事件心跳检测`，`2026-04-24T05:00:39.551373+08:00`）同样是 `parse_kind=JsonNoop`、`starts_with_json=false`；模型先复盘 ASTS / RKLB / TEM 等历史新闻，再尾部给出 noop。
+    - `run_id=5372`（`ORCL 大事件监控`，`2026-04-24T05:00:49.290044+08:00`）sqlite 虽已记为 `noop + skipped_noop`，但日志显示本轮实际先命中 `LLM 错误: bad_request_error: invalid params, context window exceeds limit (2013)`，随后才被调度器吸收为 `ContextOverflowNoop`；说明 heartbeat 当前仍依赖后台兜底降级，而不是上游稳定履约结构化协议。
+    - 结论：直到 05:00，heartbeat 仍没有恢复“纯 JSON 首包 + 明确状态”契约；只是解析器比 04-21 更能把漂移输出吸收到 `noop`，状态继续保持 `New`，严重等级维持 `P2`。
+  - 2026-04-24 02:30-03:00 最新巡检样本：
+    - `run_id=5304-5325` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；sqlite 在 `02:30` 与 `03:00` 两批里仍以 `noop + skipped_noop` 为主，仅 `run_id=5325`（`全天原油价格3小时播报`）触发并送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 02:30:06-02:30:28` 与 `03:00:13-03:00:46` 连续记录 `starts_with_json=false`；`Monitor_Watchlist_11`、`持仓重大事件心跳检测`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 与 `全天原油价格3小时播报` 的 raw preview 仍以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop`、`JsonEmptyStatus` 或 `JsonTriggered` 被解析器兜底。
+    - `run_id=5318`（`Monitor_Watchlist_11`，`2026-04-24T03:00:13.265158+08:00`）继续落成 `noop + skipped_noop`，日志记录 `parse_kind=JsonNoop`、`starts_with_json=false`；说明 watchlist 模板到 03:00 仍没有恢复“纯 JSON 首包”。
+    - `run_id=5322`（`持仓重大事件心跳检测`，`2026-04-24T03:00:29.363661+08:00`）在 sqlite 落成 `noop + skipped_noop`，但日志记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型先复盘 ASTS / RKLB / TEM / ORCL 已推送新闻，再由解析器决定“本轮静默”。
+    - `run_id=5323`（`TEM大事件心跳监控`，`2026-04-24T03:00:30.414843+08:00`）与 `run_id=5324`（`ASTS 重大异动心跳监控`，`2026-04-24T03:00:44.007048+08:00`）继续 `noop + skipped_noop`，日志分别记录 `parse_kind=JsonNoop` 且 `starts_with_json=false`，说明事件监控模板也仍未恢复纯 JSON 协议。
+    - `run_id=5325`（`全天原油价格3小时播报`，`2026-04-24T03:00:48.850550+08:00`）虽然 `completed + sent + delivered=1`，但日志仍写 `parse_kind=JsonTriggered`、`starts_with_json=false`，`deliver_preview` 是从 `<think>...JSON` 兜底抽取后的正文；即使成功触发型输出也没有恢复成纯 JSON 首包。
+    - 结论：02:30-03:00 这一小时 heartbeat 继续依赖解析器吸收协议漂移；当前只是“还能跳过/送达”，不是“结构化契约已恢复”，状态保持 `New`，严重等级维持 `P2`。
+  - 2026-04-24 01:30-02:01 最新巡检样本：
+    - `run_id=5282-5302` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；sqlite 在 `01:30` 与 `02:00` 两批里仍以 `noop + skipped_noop` 为主，仅 `run_id=5290`（`ORCL 大事件监控`）、`run_id=5291`（`TEM大事件心跳监控`）和 `run_id=5302`（`持仓重大事件心跳检测`）触发并送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 01:30:07-01:30:29` 与 `02:00:17-02:01:23` 连续记录 `starts_with_json=false`；`全天原油价格3小时播报`、`Monitor_Watchlist_11`、CAI/小米/TEM 破位、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测` 的 raw preview 仍以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop`、`JsonEmptyStatus` 或 `JsonTriggered` 被解析器兜底。
+    - `run_id=5298`（`Monitor_Watchlist_11`，`2026-04-24T02:00:19.189719+08:00`）继续落成 `noop + skipped_noop`，但日志记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；说明 watchlist 模板到 02:00 仍没有恢复“纯 JSON 首包”。
+    - `run_id=5291`（`TEM大事件心跳监控`，`2026-04-24T01:30:48.342802+08:00`）与 `run_id=5302`（`持仓重大事件心跳检测`，`2026-04-24T02:00:42.242764+08:00`）虽然 `completed + sent + delivered=1`，但日志仍分别记录 `parse_kind=JsonTriggered`、`starts_with_json=false`，`deliver_preview` 也是从 `<think>...JSON` 兜底抽取后的正文。
+    - `run_id=5300`（`TEM大事件心跳监控`，`2026-04-24T02:00:31.752305+08:00`）在 02:00 批次转为 `noop + skipped_noop`，但同轮日志仍写 `parse_kind=JsonNoop`、`starts_with_json=false`，说明即使和 01:30 的触发/发送形态相比发生了状态切换，输出协议本身也没有恢复成稳定的结构化首包。
+    - 结论：01:30-02:01 这一小时 heartbeat 没有重新升级成大面积 `execution_failed`，但公共输出契约仍未恢复；当前只是靠解析器继续吸收漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 00:30-01:00 最新巡检样本：
+    - `run_id=5260-5271` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测`；sqlite 在 `00:30` 与 `01:00` 两批里仍以 `noop + skipped_noop` 为主，仅 `run_id=5281`（`持仓重大事件心跳检测`，`2026-04-24T01:00:46.272224+08:00`）触发并送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 00:30:10-00:30:44` 与 `01:00:06-01:00:44` 连续记录 `starts_with_json=false`；`TEM破位预警`、`CAI破位预警`、`小米30港元破位预警`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`TEM大事件心跳监控`、`ORCL 大事件监控` 与 `持仓重大事件心跳检测` 的 raw preview 仍以前置 `<think>` / 自由文本分析开头，再依赖 `JsonNoop`、`JsonEmptyStatus` 或 `JsonTriggered` 被解析器兜底。
+    - `run_id=5264`（`持仓重大事件心跳检测`，`2026-04-24T00:30:13.774126+08:00`）在 sqlite 落成 `noop + skipped_noop`，但日志记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型先复盘 ASTS/ORCL/RKLB/TEM 已推送历史，再由解析器决定“本轮静默”。
+    - `run_id=5276`（`Monitor_Watchlist_11`，`2026-04-24T01:00:16.893919+08:00`）与 `run_id=5280`（`ORCL 大事件监控`，`2026-04-24T01:00:32.449123+08:00`）继续落成 `noop + skipped_noop`，但日志分别记录 `parse_kind=JsonEmptyStatus` / `JsonNoop` 且 `starts_with_json=false`，说明 watchlist 与事件监控模板都还没有恢复“纯 JSON 首包”。
+    - `run_id=5281`（`持仓重大事件心跳检测`）虽然 `completed + sent + delivered=1`，但日志仍写明 `parse_kind=JsonTriggered`、`starts_with_json=false`，`deliver_preview` 为 `【双重增量更新 — 北京时间 2026-04-24 01:00】`；这说明连成功触发型输出也还在依赖 `<think>...JSON` 兜底抽取，而不是稳定的结构化协议。
+    - 结论：00:30-01:00 这一小时没有重新升级成大面积 `execution_failed`，但 heartbeat 公共输出契约仍未恢复；当前只是靠解析器吸收漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-24 00:00-00:01 最新巡检样本：
+    - `run_id=5250/5251/5253/5254` 覆盖 `Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ASTS 重大异动心跳监控` 与 `持仓重大事件心跳检测`；sqlite 虽统一落成 `noop + skipped_noop`，但这仍是解析兜底后的结果，不代表上游协议恢复。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-24 00:00:25-00:00:46` 连续记录 `starts_with_json=false`；`Monitor_Watchlist_11` 为 `parse_kind=JsonEmptyStatus`，`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 与 `ORCL 大事件监控` 继续以 `<think>` / 自由文本开头，再被解析器收口成 `JsonNoop`。
+    - 同批 `run_id=5255`（`全天原油价格3小时播报`，`2026-04-24T00:00:42.397277+08:00`）仍是 `completed + sent + delivered=1`，日志记录 `parse_kind=JsonTriggered`、`starts_with_json=false`；说明即使是成功触发型输出，heartbeat 也没有恢复为纯 JSON 首包，而是继续依赖兜底抽取。
+    - 结论：00:00 这一批 heartbeat 继续证明“当前窗口能正常跳过/送达”不等于“协议恢复”；结构化状态仍靠 `JsonNoop` / `JsonEmptyStatus` / `JsonTriggered` 解析兜底，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-23 23:00-23:01 最新巡检样本：
+    - `run_id=5222-5232` 覆盖 `全天原油价格3小时播报`、CAI/小米/TEM 破位、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测`；sqlite 里多数任务仍是 `noop + skipped_noop`，但结构化契约仍未恢复。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-23 23:00:08-23:00:53` 连续记录 `starts_with_json=false`；`全天原油价格3小时播报`、CAI/小米/TEM 破位、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`TEM大事件心跳监控` 与 `持仓重大事件心跳检测` 的 raw preview 仍以前置 `<think>` / 自由文本开头，再依赖 `JsonNoop`、`JsonEmptyStatus` 或 `JsonTriggered` 被解析器兜底。
+    - `run_id=5229`（`Monitor_Watchlist_11`，`2026-04-23T23:00:31.927090+08:00`）继续落成 `noop + skipped_noop`，但日志记录 `parse_kind=JsonEmptyStatus`、`starts_with_json=false`，说明 watchlist 模板依旧不是“纯 JSON 起始”。
+    - `run_id=5230`（`ORCL 大事件监控`，`2026-04-23T23:00:41.327420+08:00`）在日志里明确写出“上一轮 22:00 已报告跌幅 6.33%”，最终仍以 `JsonNoop` 被兜底吸收；这证明当前跳过依赖自由文本推理和解析器，而不是稳定的结构化首包。
+    - `run_id=5231`（`TEM大事件心跳监控`）与 `run_id=5232`（`持仓重大事件心跳检测`）都再次 `completed + sent + delivered=1`，但日志仍分别是 `starts_with_json=false + JsonTriggered`；即使成功触发型输出也没有恢复到纯 JSON 契约。
+    - 结论：23:00 这一批 heartbeat 继续证明“没有报错”不等于“协议恢复”；结构化状态仍在靠解析兜底吸收漂移，状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-23 21:30-22:00 最新巡检样本：
+    - `run_id=5190-5210` 覆盖 `ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`持仓重大事件心跳检测` 与 `ORCL 大事件监控`；sqlite 显示同一批任务继续以 `noop + skipped_noop` 为主，仅 `ORCL 大事件监控` 在 `run_id=5209` 触发并送达。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-23 21:30:25`、`21:30:29`、`21:30:41` 以及 `22:00:22`、`22:00:26`、`22:00:54` 连续记录 `starts_with_json=false`；`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`持仓重大事件心跳检测` 的 raw preview 仍普遍以前置 `<think>` / 自由文本分析开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器兜底。
+    - `run_id=5205`（`ASTS 重大异动心跳监控`，`2026-04-23T22:00:22.552658+08:00`）与 `run_id=5207`（`Monitor_Watchlist_11`，`2026-04-23T22:00:26.593140+08:00`）继续落成 `noop + skipped_noop`，但日志分别记录 `parse_kind=JsonNoop`、`starts_with_json=false`，说明上游输出契约仍未恢复为“纯 JSON 起始”。
+    - `run_id=5208`（`持仓重大事件心跳检测`，`2026-04-23T22:00:26.954270+08:00`）已复盘 ASTS FCC 批准、BlueBird 事故与旧推送记录，最终仍以 `JsonNoop` 被静默吸收；这说明增量判断依旧依赖自由文本推理，而不是稳定的结构化状态首包。
+    - `run_id=5210`（`TEM大事件心跳监控`，`2026-04-23T22:00:54.128874+08:00`）同样记录 `parse_kind=JsonNoop`，raw preview 先输出新闻与价格分析，再由调度器归并为 `noop`；22:00 窗口没有新增 `execution_failed`，但也没有恢复 JSON 契约。
+    - `run_id=5209`（`ORCL 大事件监控`，`completed + sent + delivered=1`）虽成功送达，但日志仍是 `starts_with_json=false + JsonTriggered`，说明即便触发型输出也持续依赖解析器从 `<think>` 后抽取结构化结果。
+    - 结论：最近半小时并非“已修复后正常跳过”，而是解析兜底继续吸收 heartbeat 输出漂移；状态保持 `New`，严重等级维持 `P2`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-23 17:30-18:00 最新巡检样本：
+    - `run_id=5089-5107` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控` 与 `TEM大事件心跳监控`；sqlite 除明确触发的原油播报外，其余继续全部落成 `noop + skipped_noop + delivered=0`。
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-23 17:30:36`、`18:00:15`、`18:00:22`、`18:00:26`、`18:00:36`、`18:00:41` 与 `18:01:04` 继续记录 `starts_with_json=false`；`TEM大事件心跳监控`、`小米破位预警`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控` 的 raw preview 仍普遍以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器兜底。
+    - `run_id=5098`（`TEM大事件心跳监控`，`2026-04-23T17:30:36.082997+08:00`）在 sqlite 已落成 `noop + skipped_noop`，但日志仍是 `parse_kind=JsonEmptyStatus`；模型先复盘 AACR 已结束、旧合作新闻不构成新触发，再输出非纯 JSON 结果。
+    - `run_id=5104`（`Monitor_Watchlist_11`，`2026-04-23T18:00:22.991735+08:00`）与 `run_id=5106`（`RKLB异动监控`，`2026-04-23T18:00:36.243906+08:00`）同样落成 `noop + skipped_noop`，但日志仍分别记录 `parse_kind=JsonNoop` 且 `starts_with_json=false`，说明“已被正确跳过”和“上游输出契约恢复”为两件不同的事。
+    - `run_id=5109`（`ASTS 重大异动心跳监控`，`2026-04-23T18:01:04.255409+08:00`）日志明确先写出 `BlueBird 7 ... 发射失败`、`FCC批准`、`当前涨幅+5.81%` 等分析段落，最后才被收口成 `JsonNoop`；这证明旧事件判断仍依赖自由文本推理，而不是稳定的结构化状态首包。
+    - 同批 `18:00:48-18:00:48` 还伴随 Tavily `usage limit` 告警，但非原油 heartbeat 最终仍被兜底为 `noop + skipped_noop`；说明本窗口主要问题仍是 heartbeat 公共 JSON 契约漂移，而不是新的独立发送故障。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-23 16:30-17:00 最新巡检样本：
+    - `run_id=5067-5088` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 与 `TEM大事件心跳监控`；sqlite 全部落成 `noop + skipped_noop + delivered=0`，说明这一小时没有新增误投递或 execution failed。
+    - `data/runtime/logs/web.log.2026-04-23` 在 `2026-04-23 16:30:07-16:30:45` 与 `17:00:11-17:00:51` 两批 heartbeat 中，继续记录多条 `starts_with_json=false`；`全天原油价格3小时播报`、`小米破位预警`、`CAI破位预警`、`TEM破位预警`、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测`、`TEM大事件心跳监控` 的 raw preview 仍普遍以 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器兜底。
+    - `run_id=5072`（`ORCL 大事件监控`，`2026-04-23T16:30:23.045280+08:00`）与 `run_id=5076`（`Monitor_Watchlist_11`，`2026-04-23T16:30:30.580274+08:00`）在 sqlite 已落成 `noop + skipped_noop`，但日志仍分别记录 `parse_kind=JsonEmptyStatus` 与 `starts_with_json=false`，说明解析兜底在吸收失败，heartbeat 输出契约本身没有恢复成“纯 JSON 起始”。
+    - `run_id=5078`（`全天原油价格3小时播报`，`2026-04-23T17:00:11.420249+08:00`）与 `run_id=5088`（`TEM大事件心跳监控`，`2026-04-23T17:00:51.651462+08:00`）同样继续先输出 `<think>` 分析，再让调度器归并为 `noop`；17:00 窗口没有重新触发旧的错误发送，但也没有恢复上游 JSON 契约。
+    - `2026-04-23 17:00:33-17:00:34` 同批还出现 Tavily `usage limit` 告警，但 `小米破位预警` 最终仍被兜底为 `noop + skipped_noop`；这进一步说明当前窗口主要是 heartbeat 公共状态契约继续漂移，而非新的独立送达故障。
+    - 本轮没有新增 `execution_failed`、错误投递或用户投诉，因此严重等级维持 `P2`、状态保持 `New`；但 16:30 与 17:00 两批继续证明 heartbeat 上游输出没有恢复为稳定的结构化 JSON。
+  - 2026-04-23 12:00-13:00 最新巡检样本：
+    - `run_id=4967-5000` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 与 `TEM大事件心跳监控`。
+    - `data/runtime/logs/sidecar.log` 在 12:00、12:30、13:00 三批 heartbeat 中继续记录多条 `starts_with_json=false`；raw preview 普遍以 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或触发 JSON 被解析器提取。
+    - `run_id=4999`（`持仓重大事件心跳检测`，`2026-04-23T13:00:39.665336+08:00`）为 `completed + sent + delivered=1`；日志 `2026-04-23 13:00:34.541` 显示同一触发型输出仍是 `starts_with_json=false + JsonTriggered`，先输出 `<think>` 分析 RKLB/JAXA 发射，再由解析器提取正文送达。
+    - `run_id=4986`（`ORCL 大事件监控`，`2026-04-23T12:30:19.623448+08:00`）落成 `noop + skipped_noop`，但日志先记录 `context window exceeds limit (2013)`，随后按 `ContextOverflowNoop` 降级；这说明 overflow 恢复止血生效，未重新打开已修复的超窗缺陷，但结构化 heartbeat 仍不是纯 JSON 契约。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级，状态保持 `New`；但 13:00 继续证明上游 heartbeat 输出契约未恢复，不能按稳定修复处理。
+  - 2026-04-23 09:01-10:01 最新巡检样本：
+    - `run_id=4897-4932` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`ORCL 大事件监控`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`持仓重大事件心跳检测` 与 `TEM大事件心跳监控`。
+    - 09:01 与 09:31 两批未触发 heartbeat 多数落成 `noop + skipped_noop`；日志层仍记录多个 `starts_with_json=false`，raw preview 以 `<think>` 自由文本开头，再依赖尾部 JSON 或空对象被解析器兜底。
+    - `run_id=4904`（`全天原油价格3小时播报`，`2026-04-23T09:01:33.486116+08:00`）为 `JsonTriggered + sent`，但 `starts_with_json=false`，说明触发型输出也仍不是纯 JSON 起始；事实质量问题另由 `oil_price_scheduler_geopolitical_hallucination.md` 跟踪。
+    - `run_id=4932`（`ASTS 重大异动心跳监控`，`2026-04-23T10:01:36.893968+08:00`）同样 `JsonTriggered + sent + starts_with_json=false`，raw preview 先用 `<think>` 分析价格与基本面事件，再输出触发结果；这不是新的结构化解析根因，只是证明 heartbeat 输出契约仍未恢复。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级，状态保持 `New`；但不能按稳定恢复或修复处理。
+  - 2026-04-23 07:00-08:01 最新巡检样本：
+    - `run_id=4841-4873` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控` 与 `持仓重大事件心跳检测`。
+    - 07:01 与 07:31 两批 heartbeat 均未触发用户可见提醒，最终台账大多为 `noop + skipped_noop`；但 `detail_json.starts_with_json=false` 仍普遍存在，raw preview 继续以 `<think>` 自由文本开头，再依赖尾部 JSON 或空对象被解析器兜底。
+    - `run_id=4860`（`Monitor_Watchlist_11`，`2026-04-23T07:31:17.700080+08:00`）落成 `noop + skipped_noop + JsonEmptyStatus`；模型已逐项比较 11 只股票当前价与触发价，却没有稳定输出受支持状态 JSON。
+    - `run_id=4872`（同任务，`2026-04-23T08:01:20.140504+08:00`）再次为 `JsonEmptyStatus`，raw preview 仍是 `<think>` 包裹的逐项判断；说明 `01:00-02:00` 后结构化输出契约未恢复，只是当前被调度器兜底为 noop，没有新增错误投递。
+    - 本轮没有新增用户投诉、`execution_failed` 或 `delivered=1` 的错误提醒，因此严重等级不升级，状态保持 `New`；但不能按稳定恢复或修复处理。
+  - 2026-04-23 01:00-02:00 最新巡检样本：
+    - `run_id=4707-4738` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控` 与新建 `持仓重大事件心跳检测`。
+    - `run_id=4715`（`Monitor_Watchlist_11`，`2026-04-23T01:00:21.205650+08:00`）继续落成 `execution_failed + skipped_error`，`error_message=max_iterations_exceeded:6`，说明结构化 heartbeat 仍可能触顶后整轮跳过。
+    - `run_id=4719`（`小米破位预警`，`2026-04-23T01:30:11.319513+08:00`）日志记录 `parse_kind=JsonEmptyStatus`，`raw_preview` 已写“数据获取失败...必须返回 noop”，尾部却只输出 `{}`。
+    - `run_id=4724`（`RKLB异动监控`，`2026-04-23T01:30:18.164352+08:00`）与 `run_id=4725`（`Monitor_Watchlist_11`，`2026-04-23T01:30:19.300554+08:00`）同批仍为 `JsonEmptyStatus + skipped_noop`，模型已完成新闻/价格/触发价判断但没有稳定输出受支持状态 JSON。
+    - `run_id=4728`（`全天原油价格3小时播报`，`2026-04-23T02:00:08.567067+08:00`）日志继续为 `JsonEmptyStatus`，`raw_preview` 以英文 `<think>` 分析时间条件开头，仍不是纯 JSON 起始。
+    - `run_id=4729-4738` 多数 heartbeat 虽落成 `noop + skipped_noop`，但 `data/runtime/logs/web.log` / `sidecar.log` 继续记录 `starts_with_json=false`，例如 `run_id=4736`（`持仓重大事件心跳检测`）明确依赖上一轮提醒记忆后输出 `<think>...JsonNoop`。本轮没有新增用户投诉或错误投递，因此严重等级不升级，状态保持 `New`。
+  - 2026-04-23 00:00 最新巡检样本：
+    - `run_id=4663-4693` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；多数未触发任务仍落成 `noop + skipped_noop`。
+    - `run_id=4668`（`RKLB异动监控`，`2026-04-22T23:00:22.840091+08:00`）落成 `JsonEmptyStatus + skipped_noop`，`raw_preview` 已分析 2026-04-21 及以前新闻、并判断没有重大并购、Neutron 进展、重大订单或发射失败，却没有稳定输出受支持状态 JSON。
+    - `run_id=4688`（`RKLB异动监控`，`2026-04-23T00:00:18.251886+08:00`）下一小时继续落成 `JsonEmptyStatus + skipped_noop`，`raw_preview` 仍以前置 `<think>` 自由文本开头，说明该模板没有恢复为纯 JSON 起始。
+    - 同批日志继续记录多条 `starts_with_json=false`，并在 `2026-04-23 00:00:09-00:00:31` 出现 Tavily key 超额告警；本轮没有新增用户投诉或 `execution_failed`，严重等级不升级，但 heartbeat 上游结构化输出契约仍未恢复，状态保持 `New`。
+  - 2026-04-22 22:00 最新巡检样本：
+    - `run_id=4642-4651` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；可见记录仍全部落成 `noop + skipped_noop`，没有用户可见提醒。
+    - `data/runtime/logs/web.log` 同批继续记录 `starts_with_json=false`，`raw_preview` 仍以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器提取。
+    - `run_id=4646`（`CAI破位预警`，`2026-04-22T22:00:16.051922+08:00`）落成 `JsonEmptyStatus + skipped_noop`，模型已判断当前价 `$21.12` 高于触发线 `$16.28`，但最终没有稳定输出受支持状态 JSON。
+    - `run_id=4650`（`Monitor_Watchlist_11`，`2026-04-22T22:00:22.886116+08:00`）同样落成 `JsonEmptyStatus + skipped_noop`，模型已逐项比较触发价但仍不是纯 JSON 起始。
+    - `run_id=4644`（`ASTS 重大异动心跳监控`）本轮能识别 `21:01` 已提醒并跳过，说明重复提醒有局部缓解迹象；但结构化输出契约仍未恢复，状态保持 `New`。
+  - 2026-04-22 19:31-20:01 最新巡检样本：
+    - `run_id=4583-4602` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；可见记录仍全部落成 `noop + skipped_noop`，没有用户可见提醒。
+    - 对应 `data/runtime/logs/sidecar.log` 继续记录 `starts_with_json=false`，`raw_preview` 仍以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 被解析器提取。
+    - `run_id=4593`（`全天原油价格3小时播报`，`2026-04-22T20:01:04.847288+08:00`）先在 `<think>` 中判断当前 20 点不属于 0/3/6/9/12/15/18/21 播报小时，再输出尾部 `{"status":"noop"}`；这仍不是纯 JSON 起始。
+    - `run_id=4590`（`Monitor_Watchlist_11`，`2026-04-22T19:31:17.400235+08:00`）落成 `JsonEmptyStatus + skipped_noop`，模型已逐项比较触发价但没有稳定输出受支持状态；`run_id=4598`（同任务，`2026-04-22T20:01:18.681177+08:00`）下一轮仍是 `<think>` 前缀 + `JsonNoop`。
+    - `run_id=4599-4602` 显示 `TEM大事件心跳监控`、`RKLB异动监控`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控` 继续以自由文本分析开头，最终被解析为 `JsonNoop` 并静默跳过。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级；但 20:01 继续证明 heartbeat 上游结构化输出契约未恢复，状态保持 `New`。
+  - 2026-04-22 18:31-19:01 最新巡检样本：
+    - `run_id=4563-4576` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；除 18:01 原油触发播报已另行登记事实质量缺陷外，同批可见记录均为 `noop + skipped_noop`。
+    - 同批 `detail_json.starts_with_json=false` 仍全部为真，`raw_preview` 继续以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器提取。
+    - `run_id=4573`（`全天原油价格3小时播报`，`2026-04-22T19:01:05.372902+08:00`）落成 `JsonEmptyStatus + skipped_noop`，模型在 `<think>` 中已经判断 19 点不满足 0/3/6/9/12/15/18/21 点播报条件，但最终仍不是受支持的纯 JSON 状态。
+    - `run_id=4575`（`小米破位预警`，`2026-04-22T19:01:10.102809+08:00`）同样落成 `JsonEmptyStatus + skipped_noop`，`raw_preview` 写出行情获取失败、应返回 noop，尾部只输出 `{}`。
+    - `run_id=4568`（`Monitor_Watchlist_11`，`2026-04-22T18:31:16.178216+08:00`）、`run_id=4569`（`RKLB异动监控`，`2026-04-22T18:31:16.970017+08:00`）、`run_id=4571`（`TEM大事件心跳监控`，`2026-04-22T18:31:24.702156+08:00`）和 `run_id=4572`（`ASTS 重大异动心跳监控`，`2026-04-22T18:31:25.469857+08:00`）虽被解析为 `JsonNoop`，但仍全部是 `<think>` 在前、尾部 JSON 在后。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级；但 19:01 继续证明 heartbeat 上游结构化输出契约未恢复，状态保持 `New`。
+  - 2026-04-22 17:00-18:01 最新巡检样本：
+    - `run_id=4533-4561` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；除原油 18:00 轮尚未在查询窗口落库外，其它可见记录均为 `noop + skipped_noop`。
+    - 同批 `detail_json.starts_with_json=false` 仍全部为真，`raw_preview` 继续以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器提取。
+    - `run_id=4538`（`RKLB异动监控`，`2026-04-22T17:01:27.484444+08:00`）、`run_id=4539`（`ORCL 大事件监控`，`2026-04-22T17:01:30.392061+08:00`）、`run_id=4547`（`小米破位预警`，`2026-04-22T17:31:09.857085+08:00`）、`run_id=4557`（`RKLB异动监控`，`2026-04-22T18:01:17.505664+08:00`）、`run_id=4558`（`Monitor_Watchlist_11`，`2026-04-22T18:01:18.862387+08:00`）和 `run_id=4559`（`TEM大事件心跳监控`，`2026-04-22T18:01:24.544946+08:00`）均落成 `JsonEmptyStatus + skipped_noop`。
+    - `run_id=4561`（`ORCL 大事件监控`，`2026-04-22T18:01:26.520838+08:00`）虽然最终为 `JsonNoop`，但 `raw_preview` 仍在 `<think>` 中计算盘中高低点约 `5.3%`，再解释“不是单日涨跌幅”；这说明 03:00 曾误触发的口径冲突已在本轮未触发，但上游仍没有恢复纯 JSON 契约。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级；但最新一小时继续证明 heartbeat 上游结构化输出契约未恢复，状态保持 `New`。
+  - 2026-04-22 16:01-16:31 最新巡检样本：
+    - `run_id=4513-4522` 在 `2026-04-22T16:01:10-16:01:49+08:00` 覆盖原油、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；全部落成 `noop + skipped_noop`。
+    - 但同批 `detail_json.starts_with_json=false` 仍普遍存在，`data/runtime/logs/sidecar.log` 记录多条 `raw_preview` 以 `<think>` 开头，再由尾部 `{"status":"noop"}` 或空对象被解析器提取。
+    - `run_id=4521`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T16:01:36.866506+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；模型已逐项比较 11 只股票触发价，却没有稳定输出受支持状态 JSON。
+    - `run_id=4532`（同任务，`2026-04-22T16:31:40.290830+08:00`）下一轮恢复为 `JsonNoop`，但仍是 `<think>` 自由文本在前、尾部状态在后，说明只是解析结果抖动，不是上游纯 JSON 契约修复。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级不升级；但最新一小时继续证明 heartbeat 上游结构化输出契约未恢复，状态保持 `New`。
+  - 2026-04-22 14:31 最新巡检样本：
+    - `run_id=4483-4492` 在 `2026-04-22T14:31:05-14:31:38+08:00` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`、`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控`；全部落成 `noop + skipped_noop`，本轮没有新增投递失败或用户投诉。
+    - 但同批 `detail_json.starts_with_json=0` 全部为真，输出仍统一以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器提取。
+    - `run_id=4484`（`小米30港元破位预警`）、`run_id=4488`（`ORCL 大事件监控`）与 `run_id=4491`（`Monitor_Watchlist_11`）均为 `parse_kind=JsonEmptyStatus`：模型已经完成价格/新闻/触发价判断，却没有稳定输出受支持状态 JSON，后台最终按 `skipped_noop` 静默吞掉。
+    - 这不是新根因，也不升级严重等级：当前窗口没有 `execution_failed`，说明调度器止血式尾部提取仍在工作；但上游 heartbeat 纯 JSON 契约仍未恢复，用户仍无法从台账区分“可靠未触发”和“解析侥幸通过”，状态继续保持 `New`。
+  - 2026-04-22 14:01 最新巡检样本：
+    - `run_id=4473-4482` 在 `2026-04-22T14:01:05-14:01:27+08:00` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`RKLB异动监控`、`ORCL 大事件监控` 与 `TEM大事件心跳监控`；全部落成 `noop + skipped_noop`，本轮没有新增投递失败或用户投诉。
+    - 但 `data/runtime/logs/sidecar.log` 同批 `HeartbeatDiag` 继续显示 `starts_with_json=false`，多个 `raw_preview` 仍以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或 `{}` 被解析器提取；例如 `14:01:05` 原油任务先解释时间条件，`14:01:10-14:01:11` 小米任务先输出分析再给 `{"status":"noop"}`。
+    - `run_id=4481`（`RKLB异动监控`，`executed_at=2026-04-22T14:01:21.983388+08:00`）对应日志为 `parse_kind=JsonEmptyStatus`，`raw_preview` 已分析最近 24 小时新闻和价格条件，却没有稳定输出受支持状态 JSON，最终仍被后台按 `skipped_noop` 静默吞掉。
+    - 这不是新根因，也不升级严重等级：当前窗口未出现 `execution_failed`，说明调度器有止血式提取能力；但上游纯 JSON 契约仍未恢复，用户仍无法从台账区分“可靠未触发”和“解析侥幸通过”，状态继续保持 `New`。
+  - 2026-04-22 13:01 最新巡检样本：
+    - `run_id=4453-4462` 在 `2026-04-22T13:01:08-13:01:39+08:00` 覆盖 `全天原油价格3小时播报`、小米/TEM/CAI 破位、`Monitor_Watchlist_11`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`RKLB异动监控` 与 `TEM大事件心跳监控`。
+    - 同批 10 条 heartbeat 全部落成 `noop + skipped_noop`，但 `detail_json.starts_with_json=false` 全部为真，`raw_preview` 仍统一以前置 `<think>` 自由文本开头，再依赖尾部 `{"status":"noop"}` 或解析器提取。
+    - `run_id=4460`（`ORCL 大事件监控`，`executed_at=2026-04-22T13:01:27.100053+08:00`）仍为 `parse_kind=JsonEmptyStatus`；`raw_preview` 已读取 ORCL 当前价、前收、涨跌幅、日内高低点和时间戳，却没有稳定输出受支持状态 JSON，后台最终按 `skipped_noop` 静默吞掉。
+    - 同轮 `data/runtime/logs/web.log` 在 `13:01:20-13:01:31` 还记录 ORCL / TEM 事件监控调用 `web_search` 时 Tavily key 超额告警后仍 `tool_execute_success`，说明上游检索降级与结构化输出漂移仍会共存；本轮没有新增用户投诉或投递失败，因此严重等级不升级，但状态继续保持 `New`。
+  - 2026-04-22 12:00 最新巡检样本：
+    - `run_id=4437`（`ORCL 大事件监控`，`executed_at=2026-04-22T12:00:24.835089+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 已完成 ORCL 价格、前收、涨跌幅、高低点和新闻检查，却仍以前置 `<think>` 自由文本开头。
+    - `run_id=4438`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T12:00:27.151681+08:00`）同样为 `noop + skipped_noop + JsonEmptyStatus`，`raw_preview` 已逐项比较 `HIMS / MU / RKLB / LMND / BE ...` 当前价与触发价，但没有稳定输出受支持状态 JSON。
+    - `run_id=4439`（`TEM大事件心跳监控`，`executed_at=2026-04-22T12:00:28.016904+08:00`）虽被解析为 `JsonNoop`，但 `starts_with_json=false`，正文仍是 `<think>...{"status":"noop"}` 的尾部提取形态。
+    - `run_id=4441`（`ASTS 重大异动心跳监控`，`executed_at=2026-04-22T12:00:34.354161+08:00`）继续 `noop + skipped_noop + starts_with_json=false`，`raw_preview` 已分析最新报价和 BlueBird 7 事件状态，仍不是纯 JSON 契约。
+    - 本轮没有新增 `execution_failed` 或用户投诉，且部分样本能被解析为 `JsonNoop`，因此严重等级不升级；但 `JsonEmptyStatus` 与 `<think>` 前缀仍证明结构化输出契约没有恢复，状态继续为 `New`。
+  - 2026-04-22 09:31 最新巡检样本：
+    - `run_id=4405`（`ORCL 大事件监控`，`executed_at=2026-04-22T09:31:18.299199+08:00`）落成 `noop + skipped_noop`，`detail_json.starts_with_json=false`；`raw_preview` 已读取 ORCL 价格、前收、涨跌幅、盘中高低点与新闻条件，却仍以前置 `<think>` 自由文本开头并依赖尾部状态提取。
+    - `run_id=4409`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T09:31:21.703185+08:00`）同样落成 `noop + skipped_noop`，`raw_preview` 已逐项比较 `HIMS / MU / RKLB / LMND / BE / OKLO / PLTR ...` 当前价与触发价，但仍为 `starts_with_json=false`。
+    - `run_id=4411`（`ASTS 重大异动心跳监控`，`executed_at=2026-04-22T09:31:41.873589+08:00`）继续 `noop + skipped_noop + starts_with_json=false`，内部已经比较 Kraken/Robinhood/Yahoo 等报价与 BlueBird 7 新闻，但输出契约仍不是纯 JSON。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级维持 P2；但 09:31 证明结构化契约仍未恢复，状态继续为 `New`。
+  - 2026-04-22 08:31 最新巡检样本：
+    - `run_id=4375`（`ORCL 大事件监控`，`executed_at=2026-04-22T08:31:16.590824+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 已完成 ORCL 当前价、前收、单日涨跌幅与高低点判断，明确未达到 5% 单日异动，却仍以前置 `<think>` 自由文本收口。
+    - `run_id=4377`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T08:31:18.963805+08:00`）同样落成 `noop + skipped_noop + JsonEmptyStatus`，`raw_preview` 已逐项比较 `HIMS / MU / RKLB / LMND / BE / OKLO / PLTR ...` 当前价与触发价，仍未稳定输出受支持状态 JSON。
+    - `run_id=4380`（`ASTS 重大异动心跳监控`，`executed_at=2026-04-22T08:31:26.648973+08:00`）虽解析成 `JsonNoop`，但 `starts_with_json=false`，`raw_preview` 仍以 `<think>` 开头，说明所谓跳过继续依赖尾部状态提取而不是纯 JSON 契约。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级维持 P2；但 08:31 证明结构化契约仍未恢复，状态继续为 `New`。
+  - 2026-04-22 07:31-08:01 最新巡检样本：
+    - `run_id=4355`（`ASTS 重大异动心跳监控`，`executed_at=2026-04-22T07:31:24.385240+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 已分析 ASTS 行情、BlueBird 7 新闻与是否有新增独立事件，却仍以前置 `<think>` 自由文本收口。
+    - `run_id=4362`（同任务，`executed_at=2026-04-22T08:01:19.374721+08:00`）再次落成 `noop + skipped_noop + JsonEmptyStatus`，`raw_preview` 明确写出“最新新闻都是4月21日关于 BlueBird 7 失败的后续报道 / 没有新的独立事件”，但没有稳定输出受支持状态 JSON。
+    - 同一 08:01 批次里多数 heartbeat 仍为 `starts_with_json=false + JsonNoop`；本轮没有新增用户投诉或投递失败，因此严重等级维持 P2，状态继续为 `New`。
+  - 2026-04-22 06:00-06:31 最新巡检样本：
+    - `run_id=4317-4325` 在 `2026-04-22T06:01:08-06:01:39+08:00` 覆盖小米、CAI、TEM、ORCL、ASTS、RKLB、Watchlist 与 TEM 大事件 heartbeat；全部不是纯 JSON 起始，`detail_json.starts_with_json=false`，其中 `run_id=4317` 为 `JsonEmptyStatus`，其余多数依赖 `<think>...{"status":"noop"}` 尾部提取。
+    - `run_id=4332`（`RKLB异动监控`，`executed_at=2026-04-22T06:31:15.823964+08:00`）、`run_id=4333`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T06:31:17.048087+08:00`）和 `run_id=4334`（`ORCL 大事件监控`，`executed_at=2026-04-22T06:31:20.207241+08:00`）继续落成 `noop + skipped_noop + JsonEmptyStatus`，`raw_preview` 已完成价格/新闻/触发价判断，却没有稳定输出受支持状态 JSON。
+    - `run_id=4326`（`全天原油价格3小时播报`）同批被解析为 `JsonTriggered + sent`，但 `starts_with_json=false`，说明问题不只影响静默跳过；触发型输出同样依赖 `<think>...尾部 JSON`，内容正确性另行登记到 `oil_price_scheduler_geopolitical_hallucination.md`。
+    - 本轮没有新增 `execution_failed` 或用户投诉，严重等级维持 P2；但 06:00-06:31 证明结构化契约仍未恢复，当前状态继续保持 `New`。
+  - 2026-04-22 05:30-05:31 最新巡检样本：
+    - `run_id=4312`（`ORCL 大事件监控`，`executed_at=2026-04-22T05:31:16.406788+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 已分析 ORCL 行情、时间戳和新闻条件，并说明上一轮已通知，却仍以前置 `<think>` 自由文本收口，后台只能静默跳过。
+    - `run_id=4315`（`Monitor_Watchlist_11`，`executed_at=2026-04-22T05:31:25.636736+08:00`）同样落成 `noop + skipped_noop + JsonEmptyStatus`，`raw_preview` 已逐项比较 `HIMS / MU / RKLB / LMND ...` 当前价与触发价，但没有稳定输出受支持状态 JSON。
+    - 同批 `run_id=4307-4316` 覆盖原油、小米、TEM、CAI、RKLB、ORCL、ASTS 和 Watchlist heartbeat；多数记录仍为 `starts_with_json=false + JsonNoop`，说明所谓“跳过”继续依赖 `<think>...尾部 JSON` 提取，不是上游恢复为纯 JSON 契约。
+    - 本轮没有新增用户投诉或投递失败，严重等级维持 P2；但该缺陷仍处于 `New` 活跃态，不能标记为修复。
+  - 2026-04-22 04:30-05:00 最新巡检样本：
+    - `run_id=4290`（`RKLB异动监控`，`executed_at=2026-04-22T04:30:18.718605+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`、`starts_with_json=false`；`raw_preview` 已分析价格、新闻、Neutron/订单等条件，却仍以前置 `<think>` 自由文本开头。
+    - `run_id=4291`（`ORCL 大事件监控`，`executed_at=2026-04-22T04:30:23.414652+08:00`）同样落成 `noop + skipped_noop + JsonEmptyStatus`，且 `raw_preview` 先解释报价、时间戳和涨跌幅，再由后台静默吞掉。
+    - `run_id=4304`（`ORCL 大事件监控`，`executed_at=2026-04-22T05:00:32.633969+08:00`）与 `run_id=4305`（`TEM大事件心跳监控`，`executed_at=2026-04-22T05:00:42.491324+08:00`）虽解析为 `JsonNoop`，但 `starts_with_json=false`，仍依赖 `<think>...尾部 JSON` 提取而不是纯 JSON 契约。
+    - 本轮没有新增 `execution_failed` 或用户投诉，说明严重等级不升级；但最新一小时证明结构化契约仍未恢复，P2 活跃缺陷继续有效。
+  - 2026-04-22 03:30-04:01 最新巡检样本：
+    - `run_id=4264-4273` 在 `2026-04-22T03:30:05-03:30:38+08:00` 覆盖 `Monitor_Watchlist_11`、`全天原油价格3小时播报`、小米/TEM/CAI/RKLB/ASTS/ORCL 等 heartbeat，全部落成 `noop + skipped_noop`，但 `detail_json.parse_kind` 仍主要为 `JsonNoop` 且日志继续记录 `starts_with_json=false`。
+    - `run_id=4274-4283` 在 `2026-04-22T04:00:07-04:00:28+08:00` 再次覆盖同一批 heartbeat，全部为 `noop + skipped_noop`；其中 `run_id=4276`（`小米破位预警`）落成 `JsonEmptyStatus`，说明上游仍会输出不带受支持状态的结构化空结果。
+    - 对应 `data/runtime/logs/web.log` / `data/runtime/logs/sidecar.log` 在 `04:00:07.793` 记录 `全天原油价格3小时播报` 的 `raw_preview` 仍以 `<think>` 开头并在自由文本里解释时间条件；同批其它心跳任务也继续依赖尾部 JSON 提取，而不是从首字符开始输出纯 JSON。
+    - 本轮没有新增用户投诉，也没有升级成 `execution_failed`，因此不新建独立缺陷；但最新一小时证明 heartbeat 结构化契约仍未恢复，`JsonEmptyStatus` / `<think>...noop` 仍会被静默吞掉，用户无法从台账判断本轮到底是可靠未触发还是解析侥幸通过。
+  - 2026-04-22 02:30-03:00 最新巡检样本：
+    - `run_id=4254/4256/4257/4258/4259/4261/4262` 在 `2026-04-22T03:00:13-03:00:50+08:00` 继续落成 `noop + skipped_noop`，覆盖 `CAI破位预警`、`TEM破位预警`、`小米破位预警`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`RKLB异动监控`、`ASTS 重大异动心跳监控`。
+    - 对应 `data/runtime/logs/web.log` 仍记录 `starts_with_json=false`，多条 `raw_preview` 以 `<think>` 开头，再在尾部给 `{"status":"noop"}` 或 `{}`；例如 `2026-04-22 03:00:13.658` 的 `CAI破位预警`、`03:00:20.739` 的 `小米30港元破位预警`、`03:00:25.058` 的 `Monitor_Watchlist_11`、`03:00:50.506` 的 `ASTS 重大异动心跳监控`。
+    - `run_id=4260`（`ORCL 大事件监控`）同批从 `starts_with_json=false` 的自由文本被解析成 `JsonTriggered` 并发送，且内部判断与最终触发口径相反；该误触发已作为独立缺陷记录到 `scheduler_heartbeat_orcl_intraday_range_false_trigger.md`，但它也进一步证明 heartbeat 上游仍没有稳定输出纯结构化状态。
+    - 本轮多数任务没有升级成 `execution_failed`，但仍不是修复结论：调度器继续依赖 `<think>...JSON` 的尾部提取来决定静默跳过或发送，结构化契约没有恢复为可审计的纯 JSON。
+  - 2026-04-22 01:30-02:01 最新巡检样本：
+    - 同一目标 `+8613867793336` 的 RKLB / TEM / ORCL / ASTS heartbeat 在 `01:30-02:01` 窗口仍没有形成新的用户可见播报，全部落成 `noop + skipped_noop`。
+    - `run_id=4233`（`TEM大事件心跳监控`，`executed_at=2026-04-22T01:30:39.956023+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`，`raw_preview` 已分析价格、AACR、Gilead collaboration 等条件，仍以前置 `<think>` 自由文本收口。
+    - `run_id=4243`（`TEM大事件心跳监控`，`executed_at=2026-04-22T02:01:02.916414+08:00`）继续落成 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`，但 `starts_with_json=false`，`raw_preview` 仍以 `<think>` 开头并夹带会议进展分析。
+    - `run_id=4241`（`RKLB异动监控`，`executed_at=2026-04-22T02:00:30.158792+08:00`）落成 `noop + skipped_noop`，`raw_preview` 已分析价格、Neutron launch 与订单积压新闻，仍是 `<think>` 自由文本在前、尾部状态依赖解析器提取。
+    - `run_id=4239/4242`（`ORCL 大事件监控` / `ASTS 重大异动心跳监控`，`executed_at=2026-04-22T02:00:24-02:00:40+08:00`）同样为 `noop + skipped_noop` 且 `starts_with_json=false`；其中 ASTS 继续复述 BlueBird 7 错误入轨事件，说明“应触发/应跳过”的用户可解释性仍完全依赖模型自由文本与后台解析，不是稳定结构化契约。
+    - 本轮没有升级成 `execution_failed`，但这不是修复结论：最新样本仍证明 heartbeat 上游没有稳定输出纯 JSON，调度器继续把 `<think>...noop` / `JsonEmptyStatus` 当静默跳过处理；结合 01:00 用户反馈“只报告 ASTS，不报告 RKLB/TEM/甲骨文”，该缺陷仍影响用户对监控覆盖面的信任。
+  - 2026-04-22 00:00-01:01 最新巡检样本：
+    - `session_id=Actor_feishu__direct__ou_5f64ee7ca7af22d44a83a31054e6fb92a3` 在 `2026-04-22T01:00:48.669607+08:00` 收到用户明确反馈：“你怎么只报告asts的消息，我让你看的其他3只股票都不告诉我消息面rklb tem 甲骨文”。
+    - 同一目标 `+8613867793336` 的 heartbeat 任务在 `00:00-01:01` 窗口内没有形成新的 RKLB / TEM / ORCL 用户可见播报：
+      - `run_id=4196`（`ORCL 大事件监控`，`executed_at=2026-04-22T00:00:30.210559+08:00`）落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`，`raw_preview` 已完成 ORCL 价格与涨跌阈值判断，仍以前置 `<think>` 自由文本收口。
+      - `run_id=4198`（`RKLB异动监控`，`executed_at=2026-04-22T00:00:33.250455+08:00`）落成 `noop + skipped_noop`，`raw_preview` 已分析价格与新闻后判断无重大触发。
+      - `run_id=4210`（`RKLB异动监控`，`executed_at=2026-04-22T00:30:19.487555+08:00`）再次落成 `noop + skipped_noop`，但 `detail_json.parse_kind=JsonEmptyStatus`，说明上游仍未稳定输出受支持状态 JSON，只是本轮没有升级为 `execution_failed`。
+      - `run_id=4220/4222/4215`（`TEM大事件心跳监控` / `RKLB异动监控` / `ORCL 大事件监控`，`executed_at=2026-04-22T01:00:12-01:00:28+08:00`）均落成 `noop + skipped_noop`，`raw_preview` 仍以 `<think>` 分析过程开头。
+    - 这次不是新的独立根因：它延续了 heartbeat 公共结构化状态契约漂移。不同点是用户侧已经把结果感知为“ASTS 有报，其它监控没报”，说明即便当前窗口没有全部升级为 `execution_failed`，`JsonEmptyStatus` / `<think>...noop` 形态仍会造成监控解释性不足和用户信任下降。
+  - 2026-04-21 20:30-21:00 最新巡检样本：
+    - `run_id=4114`（`小米30港元破位预警`，`executed_at=2026-04-21T20:30:16.106142+08:00`）落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 写出 API 调用失败、应返回 `noop`，但最终仍是 `<think>...{}`，被升级为失败
+    - `run_id=4126`（`小米破位预警`，`executed_at=2026-04-21T21:00:14.302408+08:00`）再次落成 `execution_failed + skipped_error`
+      - `raw_preview` 已拿到当前价 `32.4 港元`，明确没有跌破 `30 港元`，但只输出 `{}` 并触发 `JsonUnknownStatus`
+    - `run_id=4129`（`ORCL 大事件监控`，`executed_at=2026-04-21T21:00:22.942571+08:00`）同批失败
+      - `raw_preview` 已完成 ORCL 价格和新闻检查，判断没有 5% 单日涨跌或新重大事件，仍未稳定输出受支持状态
+    - `run_id=4131`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T21:00:29.818143+08:00`）继续失败
+      - `raw_preview` 逐项比较 `HIMS / MU / RKLB / LMND ...` 当前价与触发价，仍以前置 `<think>` 自由文本污染输出并触发 `JsonUnknownStatus`
+    - 这说明 20:00 的失败没有自然收口；到 21:00 仍在破位预警、事件监控与 watchlist 模板之间漂移。
+  - 2026-04-21 20:00 最新巡检样本：
+    - `run_id=4101`（`小米破位预警`，`executed_at=2026-04-21T20:00:15.742509+08:00`）落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已写出无法获取小米行情、应返回 `noop`，但尾部只输出 `{}` 并被升级为失败
+    - `run_id=4104`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T20:00:24.429586+08:00`）同批继续 `execution_failed + skipped_error`
+      - `raw_preview` 逐项比较 `HIMS / MU / RKLB / LMND ...` 当前价与触发价，仍未稳定收口为合法状态
+    - `run_id=4105`（`RKLB异动监控`，`executed_at=2026-04-21T20:00:25.291506+08:00`）继续 `execution_failed + skipped_error`
+      - `raw_preview` 已分析最新新闻多为 SpaceX IPO、机构持仓与评论文章，没有重大并购、Neutron 进展、重大订单或发射失败，却仍未输出受支持状态
+    - `run_id=4106`（`ORCL 大事件监控`，`executed_at=2026-04-21T20:00:28.320038+08:00`）同批失败
+      - `raw_preview` 已完成 ORCL 价格与单日涨跌阈值判断，仍以 `<think>` 自由文本开头并触发 `JsonUnknownStatus`
+    - 这说明 19:00 的失败没有自然收口；到 20:00 又扩散到 `小米 / Watchlist / RKLB / ORCL` 四类模板，heartbeat 公共结构化状态契约仍在生产窗口活跃漂移。
+  - 2026-04-21 19:00 最新巡检样本：
+    - `run_id=4080`（`小米30港元破位预警`，`executed_at=2026-04-21T19:00:14.773479+08:00`）落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已明确写出当前价 `32.4` 高于 `30`，条件未满足，应返回 `noop`，但尾部只输出 `{}` 并被升级为失败
+    - `run_id=4083`（`小米破位预警`，`executed_at=2026-04-21T19:00:20.758855+08:00`）再次落成 `execution_failed + skipped_error`
+      - `raw_preview` 写出数据获取失败、按规则应返回 noop，最终仍是 `<think>...{}` 形态并触发 `JsonUnknownStatus`
+    - `run_id=4087`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T19:00:25.783280+08:00`）同批继续 `execution_failed + skipped_error`
+      - `raw_preview` 逐项比较 `HIMS / MU / RKLB / LMND ...` 当前价与触发价后仍未产出受支持状态
+    - `data/runtime/logs/web.log` 在 `19:00:14.773`、`19:00:20.757`、`19:00:25.782` 同步记录 `parse failure escalated`，说明最新窗口仍是 heartbeat 公共状态契约漂移，不是单个任务配置损坏。
+  - 2026-04-21 17:30-18:01 最新巡检样本：
+    - `run_id=4056`（`RKLB异动监控`，`executed_at=2026-04-21T17:30:30.973829+08:00`）落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 以 `<think>` 开头，已经判断没有重大并购、Neutron 进展、重大订单或发射失败，却仍未稳定收口为合法状态 JSON
+    - `run_id=4062`（`ORCL 大事件监控`，`executed_at=2026-04-21T18:00:28.243903+08:00`）再次落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已完成 ORCL 当日涨跌幅、盘中高低点与触发条件判断，仍以前置 `<think>` 自由文本污染输出
+    - `run_id=4063`（`RKLB异动监控`，`executed_at=2026-04-21T18:00:32.320154+08:00`）在下一轮继续失败
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 切换为中文分析，指出行情字段可能有问题并继续展开判断，但没有输出受支持状态
+    - `run_id=4065`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T18:00:45.919013+08:00`）同批落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 逐项比较 `HIMS / MU / RKLB / LMND ...` 当前价与触发价后仍未收口到合法状态
+    - 这说明 17:00 之后问题仍在 `RKLB / ORCL / Watchlist` 之间漂移；不是上一轮单个任务的旧状态残留。
+  - 2026-04-21 16:30-17:00 最新巡检样本：
+    - `run_id=4033`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T16:30:55.115417+08:00`）落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 以 `<think>` 开头，已经逐项比较 `HIMS / MU / RKLB / LMND / BE...` 的当前价与触发价，但仍未稳定收口到合法状态 JSON
+    - `run_id=4043`（`小米破位预警`，`executed_at=2026-04-21T17:00:32.072020+08:00`）再次落成 `execution_failed + skipped_error`
+      - `raw_preview` 明确写出多次取数为空、按规则应返回 noop，尾部只输出 `{}`，仍被解析为 `JsonUnknownStatus`
+    - `run_id=4045`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T17:00:35.686904+08:00`）下一轮继续失败
+      - `raw_preview` 切换成中文 `<think>` 逐项比较 11 只标的触发价，仍未产出受支持状态
+    - 这说明 `16:01` 之后问题没有自然恢复；最新窗口仍在破位预警与 watchlist 模板之间漂移。
+  - 2026-04-21 15:30-16:01 最新巡检样本：
+    - `run_id=4013`（`小米破位预警`，`executed_at=2026-04-21T15:30:15.791758+08:00`）落成 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 15:30:15.791` 显示 `parse_kind=JsonUnknownStatus`
+      - `raw_preview` 以 `<think>` 开头，正文写出获取报价失败后“应返回 noop”，尾部只输出 `{}`，但仍被升级为失败
+    - `run_id=4016`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T15:30:49.383289+08:00`）再次落成 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 15:30:49.382` 显示 `raw_preview` 逐项比较 watchlist 触发价后仍为 `JsonUnknownStatus`
+    - `run_id=4024`（`RKLB异动监控`，`executed_at=2026-04-21T16:01:02.077284+08:00`）继续落成同类失败
+      - 日志 `2026-04-21 16:01:02.076` 显示 `raw_preview` 包含行情判断过程但未产出受支持状态，继续 `parse failure escalated`
+    - 同批其它任务又混有 MiniMax HTTP 传输失败与正常 `noop`，说明结构化状态退化仍在不同 heartbeat 模板之间漂移，而不是单个任务配置损坏。
+  - 2026-04-21 15:00 最新巡检样本：
+    - `run_id=4000`（`小米破位预警`，`executed_at=2026-04-21T15:00:18.465327+08:00`）落成 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 15:00:18.464` 显示 `parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已明确写出 `The data fetch failed... I must return noop` 并输出 `{}`，但仍被升级为失败
+    - `run_id=4004`（`RKLB异动监控`，`executed_at=2026-04-21T15:00:34.306514+08:00`）落成 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 15:00:34.306` 显示 `parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已围绕 `Rocket Lab` 旧新闻做出“没有新重大新闻”的判断，却没有稳定收口为合法状态 JSON
+    - `run_id=4005`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T15:00:39.008012+08:00`）同批继续 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 15:00:39.007` 显示 `raw_preview` 继续以 `<think>\nLet me check each stock against its trigger price:` 开头
+    - 这说明 `14:00` 的失败没有自然收口；15:00 又扩散到 `小米破位预警`、`RKLB异动监控` 与 `Monitor_Watchlist_11`，结构化状态契约仍在不同模板间漂移。
+  - 2026-04-21 13:30-14:00 最近一小时最新样本：
+    - `run_id=3968`（`小米30港元破位预警`，`executed_at=2026-04-21T13:30:13.671481+08:00`）再次落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `data/runtime/logs/web.log` 同步记录 `raw_preview="<think>\nThe current price is 32.26 HKD... I should return a noop.\n</think>\n\n{}"`，即模型已经判断未触发，却仍因 `<think>...{}` 形态被升级为失败
+    - `run_id=3979`（`CAI破位预警`，`executed_at=2026-04-21T14:00:14.429556+08:00`）再次 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 14:00:14.429` 显示 `parse_kind=JsonUnknownStatus`，正文明确写出 `当前价格21.24 > 16.28，所以条件未满足，返回noop`，最终仍只输出 `{}` 并失败
+    - `run_id=3985`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T14:00:36.784095+08:00`）同批再次 `execution_failed + skipped_error`
+      - 日志 `2026-04-21 14:00:36.782` 显示 `raw_preview` 继续以 `<think>\nLet me check each price against its trigger:` 开头，逐项比较 watchlist 后仍未收口到合法状态 JSON
+    - 对比 `13:30` 同批的 `Monitor_Watchlist_11` 与 `CAI破位预警` 还能被解析为 `JsonNoop`，到 `14:00` 又分别漂移成 `JsonUnknownStatus`，说明问题不是固定任务坏死，而是 heartbeat 公共输出契约持续抖动。
+  - 2026-04-21 12:30-13:00 最近一小时最新样本：
+    - `run_id=3954`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T12:30:22.259333+08:00`）再次落成 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 继续以 `<think>\nLet me check each ticker against its trigger condition:` 开头，逐项比较 11 只标的触发价后仍未收口到合法状态 JSON
+    - `run_id=3963`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T13:00:27.657409+08:00`）在下一轮继续 `execution_failed + skipped_error`
+      - `detail_json.parse_kind=JsonUnknownStatus`
+      - `raw_preview` 仍以 `<think>\nLet me compare each stock's current price against its trigger price:` 开头，说明 watchlist 模板连续两轮没有恢复结构化输出
+    - 同一 `13:00` 批次里，失败对象扩散到 `run_id=3964`（`TEM大事件心跳监控`）与 `run_id=3965`（`ORCL 大事件监控`），两条都落成 `execution_failed + skipped_error + JsonUnknownStatus`
+    - 这说明最新一小时里，问题已从上一轮 `Monitor_Watchlist_11` 单点失败重新扩散到事件监控模板；根因仍是 heartbeat 公共结构化状态契约不稳定，而不是单个任务模板偶发。
+  - 2026-04-21 09:31-10:01 最近一小时最新样本：
+    - `run_id=3893`（`CAI破位预警`，`executed_at=2026-04-21T09:31:15.528669+08:00`）在 `09:31` 窗口再次落成 `execution_failed + skipped_error`
+      - `data/runtime/logs/sidecar.log` 同步记录：
+      - `2026-04-21 09:31:15.528` `parse_kind=JsonUnknownStatus`
+      - `raw_preview` 明确写出“当前价 $21.24 远高于 52 周低点，应该只返回 `{}` 或 `{\"status\":\"noop\"}`”，但最终仍以前置 `<think>` 污染文本 + `{}` 形式收口并被升级为失败
+    - `run_id=3902`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T10:01:25.894616+08:00`）在 `10:01` 窗口再次落成 `execution_failed + skipped_error`
+      - `data/runtime/logs/sidecar.log` 记录：
+      - `2026-04-21 10:01:25.893` `parse_kind=JsonUnknownStatus`
+      - `raw_preview` 继续以 `<think>\nLet me check each ticker against its trigger price:` 开头，逐项比较 11 只标的后仍未收口为合法状态 JSON
+    - 对比同一 `10:01` 批次：
+      - `run_id=3899`（`TEM大事件心跳监控`）暂时恢复为 `noop + skipped_noop`
+      - `run_id=3895` 对应的 `ASTS 重大异动心跳监控` 在运行日志中又恢复成 `parse_kind=JsonTriggered`
+      - 这说明故障对象仍在不同模板间漂移，并不是协议已经恢复，只是个别模板本轮侥幸被解析器吞下
+  - 2026-04-21 00:01-01:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-21 00:01:22 -> 01:01:19` 继续表现为“上一轮失败对象漂移、下一轮又暂时自愈回 noop”的活跃抖动态：
+      - `run_id=3682`（`Monitor_Watchlist_11`，`executed_at=2026-04-21T00:01:22.323902+08:00`）在 `00:01` 窗口落成 `execution_failed + skipped_error`
+      - 到 `00:31` 窗口，失败对象又漂移成 `run_id=3695`（`RKLB异动监控`，`executed_at=2026-04-21T00:31:12.955867+08:00`）与 `run_id=3698`（`小米破位预警`，`executed_at=2026-04-21T00:31:18.833997+08:00`），分别落成 `execution_failed + skipped_error`
+      - 仅过 30 分钟，到 `01:01` 窗口，前一轮失败的 `RKLB异动监控` 与 `小米破位预警` 又分别变成 `run_id=3706/3703` 的 `noop + skipped_noop`
+      - 同一 `01:01` 批次里，`run_id=3708/3707/3705/3702/3701/3700/3699`（`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`小米30港元破位预警`、`CAI破位预警`、`TEM破位预警`、`全天原油价格3小时播报`）也统一恢复为 `noop + skipped_noop`
+      - 这说明根因并未收敛成“固定坏任务”，而是继续在 `Watchlist -> RKLB/小米 -> 全批次短暂恢复` 之间抖动；用户无法判断某一轮是链路恢复还是仅靠脆弱解析侥幸过关
+  - 对应 `data/runtime/logs/sidecar.log`：
+    - `2026-04-21 00:01:22.323` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 逐项比较 11 只标的触发价后仍未收口成合法状态 JSON
+    - `2026-04-21 00:31:12.955` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 明确写出“没有重大并购/Neutron 进度/订单或发射失败，应返回 noop”，最终仍被升级为失败
+    - `2026-04-21 00:31:18.832` 的 `小米破位预警` 同样记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成“当前价 32.32 港元，高于 30 港元，应该 noop”的判断后仍失败
+    - 但到 `2026-04-21 01:01:07-01:01:19`，同批 heartbeat 任务又统一表现为 `starts_with_json=false + parse_kind=JsonNoop`
+    - 这说明最新窗口并不是“结构化协议恢复为纯 JSON”，而是同一批任务仍在输出 `<think> ... {"status":"noop"}` 的受污染自由文本，只是本轮调度器恰好又能从尾部提取到合法状态
+  - 2026-04-20 20:30-21:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 20:30:08 -> 21:00:25` 再次表现为“上一轮侥幸恢复为 noop，下一轮又换模板重新跌回 unknown status”的活跃漂移态：
+      - `run_id=3595`（`小米30港元破位预警`，`executed_at=2026-04-20T20:30:08.801396+08:00`）在 `20:30` 窗口落成 `execution_failed + skipped_error`
+      - 同一 `20:30` 批次里，`run_id=3598/3599/3600/3601`（`Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`RKLB异动监控`）又暂时回到 `noop + skipped_noop`
+      - 仅过 30 分钟，到 `21:00` 窗口，失败对象立即漂移成 `run_id=3612`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T21:00:23.980409+08:00`）与 `run_id=3613`（`ORCL 大事件监控`，`executed_at=2026-04-20T21:00:25.849549+08:00`），再次落成 `execution_failed + skipped_error`
+      - 同一 `21:00` 批次里，`run_id=3607/3608/3609/3610/3611/3615`（`CAI破位`、`小米30港元破位`、`TEM破位`、`RKLB异动`、`小米破位`、`ASTS 重大异动心跳监控`）又继续只是 `noop + skipped_noop`
+      - 这说明最新一小时里，失败对象仍在 `小米30港元 -> Watchlist/ORCL` 间继续漂移，并没有收敛到某一个固定坏模板
+  - 对应 `data/runtime/logs/web.log` / `data/runtime/logs/acp-events.log`：
+    - `2026-04-20 20:30:08.801` 的 `小米30港元破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“价格 32.32 > 30，应该返回 noop 状态”，最终却仍只返回 `{}` 并触发失败升级
+    - `2026-04-20 21:00:23.979` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 再次以 `<think>\nLet me compare current prices vs trigger prices:` 开头，逐项比较 11 只标的后仍未收口到合法状态 JSON
+    - `2026-04-20 21:00:25.848` 的 `ORCL 大事件监控` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续以 `<think>\nLet me analyze the data:` 开头，完成价格与事件判断后仍被升级为失败
+    - 同一 `21:00` 窗口里恢复成 `JsonNoop` 的 `ASTS/小米/CAI/TEM/RKLB` 任务依旧统一满足 `starts_with_json=false`，说明所谓恢复仍主要依赖 `<think>...JSON` 尾部提取，而不是上游结构化输出契约已经恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 19:30-20:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 19:30:21 -> 20:00:26` 再次从“上一轮侥幸 noop”跌回“同轮双模板 failed”的活跃坏态：
+      - `run_id=3577`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T19:30:21.733750+08:00`）在 `19:30` 窗口暂时回到 `noop + skipped_noop`
+      - `run_id=3579`（`TEM大事件心跳监控`，`executed_at=2026-04-20T19:30:30.910562+08:00`）同轮也暂时回到 `noop + skipped_noop`
+      - 但仅过 30 分钟，到 `20:00` 窗口，`run_id=3584`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T20:00:19.715394+08:00`）再次落成 `execution_failed + skipped_error`
+      - 同一 `20:00` 批次里，`run_id=3588`（`TEM大事件心跳监控`，`executed_at=2026-04-20T20:00:26.251170+08:00`）也再次落成 `execution_failed + skipped_error`
+      - 而 `run_id=3580/3581/3582/3583/3585/3586/3587`（`原油/小米/CAI/TEM破位/RKLB/ORCL/小米破位`）又只是 `noop + skipped_noop`
+      - 这说明最新一小时里，结构化状态契约仍不是“修了又坏一个模板”，而是在同一轮同时让 Watchlist 与事件监控模板重新失守
+  - 对应 `data/runtime/logs/sidecar.log`：
+    - `2026-04-20 20:00:19.714` 明确记录 `job=Monitor_Watchlist_11 ... parse_kind=JsonUnknownStatus ... parse failure escalated`
+    - `2026-04-20 20:00:26.250` 明确记录 `job=TEM大事件心跳监控 ... parse_kind=JsonUnknownStatus ... parse failure escalated`
+    - 同一窗口里恢复为 `noop` 的 `run_id=3580/3581/3582/3583/3585/3586/3587` 依旧统一满足 `starts_with_json=false`
+    - 这说明所谓“恢复”为 `noop` 的任务仍主要依赖 `<think>...JSON` 尾部侥幸提取，而不是上游结构化输出契约已经稳定恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 18:00-19:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 18:00:05 -> 19:00:21` 继续表现为“上一轮一组模板失败，下一轮又换模板继续跌回 unknown status”的活跃漂移态：
+      - `run_id=3542`（`小米破位预警`，`executed_at=2026-04-20T18:00:09.347187+08:00`）在 `18:00` 窗口落成 `execution_failed + skipped_error`
+      - 同一 `18:00` 批次里，`run_id=3545`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T18:00:23.355421+08:00`）也落成 `execution_failed + skipped_error`
+      - 到下一轮 `19:00`，`run_id=3566`（`RKLB异动监控`，`executed_at=2026-04-20T19:00:21.502812+08:00`）又回落成 `execution_failed + skipped_error`
+      - 同一 `19:00` 批次里，`run_id=3560/3561/3562/3563/3564/3565/3567`（`全天原油价格3小时播报`、`小米30港元破位预警`、`CAI破位预警`、`TEM破位预警`、`TEM大事件心跳监控`、`小米破位预警`、`ORCL 大事件监控`）又暂时回到 `noop + skipped_noop`
+      - 这说明截至 `19:00`，失败对象仍在 `小米/Watchlist -> RKLB` 间继续漂移，并没有收敛到某一个固定坏模板
+  - 对应 `data/sessions.sqlite3` -> `cron_job_runs.detail_json` 与 `data/runtime/logs/sidecar.log`：
+    - `run_id=3542` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出 “The data fetch is returning empty results... should return a noop status.”，最终却仍只返回 `{}` 并触发失败升级
+    - `run_id=3545` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项比较 11 只标的的触发价后失败收口
+    - `run_id=3566` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 继续围绕 `RKLB` 当日涨跌幅、新闻与并购条件展开分析，最终仍未稳定收口到合法状态 JSON
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-20 18:00:09.346`、`18:00:23.354` 与 `19:00:21.502` 分别明确记录 `job=小米破位预警`、`job=Monitor_Watchlist_11`、`job=RKLB异动监控` 的 `parse_kind=JsonUnknownStatus ... parse failure escalated`
+    - 同一 `19:00` 窗口里，其它恢复为 `noop` 的 heartbeat 任务依旧说明这不是调度器整体停摆，而是结构化状态契约仍在不同模板间轮流失守
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 17:30-18:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 17:30:07 -> 18:00:32` 继续表现为“上一轮一个模板恢复，下一轮另一组模板重新跌回 unknown status”的活跃漂移态：
+      - `run_id=3534`（`RKLB异动监控`，`executed_at=2026-04-20T17:30:19.505223+08:00`）在 `17:30` 窗口落成 `execution_failed + skipped_error`
+      - 同一 `17:30` 批次里，`run_id=3537`（`TEM大事件心跳监控`，`executed_at=2026-04-20T17:30:26.024833+08:00`）也落成 `execution_failed + skipped_error`
+      - 到下一轮 `18:00`，`run_id=3543/3544`（`RKLB异动监控`、`TEM大事件心跳监控`）又暂时回到 `noop + skipped_noop`
+      - 但同一 `18:00` 批次里，失败对象再次漂移成 `run_id=3542`（`小米破位预警`）与 `run_id=3545`（`Monitor_Watchlist_11`），分别落成 `execution_failed + skipped_error`
+      - 这说明截至 `18:00`，heartbeat 结构化状态契约依旧没有收敛；故障对象仍在 `RKLB/TEM大事件 -> 小米/Watchlist` 间漂移，不是单一模板坏死
+  - 对应 `data/sessions.sqlite3` -> `cron_job_runs.detail_json` 与 `data/runtime/logs/sidecar.log` / `web.log`：
+    - `run_id=3534` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出 “RKLB 当日涨幅 2.25%，没有新的并购、Neutron 进展或重大订单”，最终却仍未稳定收口为合法状态 JSON
+    - `run_id=3537` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 已完成 `TEM` 价格与 AACR / 合作事件判断，仍停留在 `<think>...` 自由文本
+    - `run_id=3542` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 甚至直接写出 “The data fetch is returning empty results. ... should return a noop status.”，但最终只返回 `{}` 并触发失败升级
+    - `run_id=3545` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 仍逐项比较 11 只股票的触发价后失败收口
+    - `data/runtime/logs/sidecar.log` 在 `2026-04-20 18:00:09.346` 明确记录 `job=小米破位预警 ... parse_kind=JsonUnknownStatus ... parse failure escalated`
+    - 同一日志在 `2026-04-20 18:00:08.455` 与 `18:00:09.226` 仍显示 `TEM破位预警`、`小米30港元破位预警` 虽被收口成 `JsonNoop`，但 `starts_with_json=false`、`raw_preview` 继续以 `<think>` 起头
+    - 因此，最近一小时的最新状态不是“只剩 watchlist 模板失败”，而是失败对象继续跨模板漂移，且所谓恢复为 `noop` 的任务仍依赖尾部 JSON 侥幸提取
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 15:30-16:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 15:30:25 -> 16:00:27` 再次表现为“上一轮刚出现多模板并发失败，下一轮仍未收敛到单一坏模板”的活跃坏态：
+      - `run_id=3497`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T15:30:25.301842+08:00`）在 `15:30` 窗口落成 `execution_failed + skipped_error`
+      - `run_id=3498`（`ORCL 大事件监控`，`executed_at=2026-04-20T15:30:37.787211+08:00`）同轮也落成 `execution_failed + skipped_error`
+      - 到下一轮 `16:00`，`run_id=3507`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T16:00:27.533012+08:00`）继续保持 `execution_failed + skipped_error`
+      - 但同一 `16:00` 批次里，`run_id=3504/3506/3508`（`RKLB异动监控`、`TEM大事件心跳监控`、`ORCL 大事件监控`）又暂时回到 `noop + skipped_noop`
+      - 这说明最新窗口里故障并没有退出活跃态，而是继续维持“复杂 watchlist 模板连续失败，事件监控模板在相邻轮次里来回回摆”的漂移形态
+  - 对应 `data/sessions.sqlite3` -> `cron_job_runs.detail_json` 与 `data/runtime/logs/sidecar.log`：
+    - `run_id=3497` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 以 `<think>\nLet me check each price against the trigger conditions:` 开头，逐项比较 11 只标的后仍未输出合法状态 JSON
+    - `run_id=3498` 的 `detail_json.parse_kind=JsonUnknownStatus`，`raw_preview` 以 `<think>\nLet me analyze the data:` 开头，已经完成 ORCL 价格与事件判断，最终仍被升级为失败
+    - `run_id=3507` 的 `detail_json.parse_kind=JsonUnknownStatus`，且 `raw_preview` 直接换成中文 `<think>\n让我检查所有11只标的的当前价格与触发价：`，说明同一任务即使切换输出语言模板，也仍没有稳定回到纯 JSON 契约
+    - `data/runtime/logs/sidecar.log` 分别在 `2026-04-20 15:30:25.302`、`15:30:37.792`、`16:00:27.534` 记录 `parse failure escalated`，错误体都指向 `heartbeat 输出包含未知状态，任务已标记失败`
+    - 因此，README 中上一轮“14:00 失败、14:30/15:00 回摆”的摘要已经过时；最新一小时证据表明这条缺陷仍在 `15:30` 与 `16:00` 持续活跃
+  - 2026-04-20 14:00-15:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 14:00:26 -> 15:00:26` 表现为“14:00 刚跌回 unknown status，后两轮又回到 noop，但协议仍未恢复”的症状回摆态：
+      - `run_id=3466`（`TEM大事件心跳监控`，`executed_at=2026-04-20T14:00:26.180089+08:00`）在 `14:00` 窗口落成 `execution_failed + skipped_error`
+      - 到下一轮 `14:30`，同一任务 `run_id=3478`（`executed_at=2026-04-20T14:31:01.102081+08:00`）回到 `noop + skipped_noop`
+      - 再到 `15:00`，`run_id=3485`（`executed_at=2026-04-20T15:00:25.769537+08:00`）继续维持 `noop + skipped_noop`
+      - 同一 `15:00` 批次里，`run_id=3482/3483/3486`（`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`）也都暂时回到 `noop + skipped_noop`
+      - 这说明最新窗口里的直接失败样本暂时收窄到 `14:00` 那一轮 TEM，但恢复只是“本轮没再跌回失败”，并不能证明 heartbeat 结构化状态契约已经修复
+  - 对应 `data/sessions.sqlite3` -> `cron_job_runs.detail_json` 与 `data/runtime/logs/web.log`：
+    - `run_id=3466` 的 `detail_json.parse_kind=JsonUnknownStatus`，对应 `2026-04-20 14:00:26.179` 日志明确记录 `heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=3478` 与 `3485` 虽然回到 `parse_kind=JsonNoop`，但 `detail_json.raw_preview` 仍分别以 `<think>\nLet me piece together the data...`、`<think>\nLet me analyze the data...` 开头，再在尾部补 `{"status":"noop"}`
+    - `run_id=3482/3483/3486` 也同样满足 `parse_kind=JsonNoop` 但 `raw_preview` 以 `<think>` 起头，说明最新窗口所谓“恢复”为 `noop` 的任务依旧依赖自由文本尾部提取状态，而不是恢复为稳定的纯 JSON 输出契约
+    - 因此，这一轮变化应视为“已知缺陷症状回摆”，不是“问题已修复”
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 13:30-14:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 13:30:28 -> 14:00:26` 继续表现为“上一轮刚恢复为 noop，下一轮又换模板跌回 unknown status”的活跃漂移态：
+      - `run_id=3458`（`TEM大事件心跳监控`，`executed_at=2026-04-20T13:30:28.496762+08:00`）在 `13:30` 窗口还是 `noop + skipped_noop`
+      - 到下一轮 `14:00`，同一任务 `run_id=3466`（`executed_at=2026-04-20T14:00:26.180089+08:00`）又回落成 `execution_failed + skipped_error`
+      - 同一 `14:00` 批次里，`run_id=3465`（`Monitor_Watchlist_11`）与 `run_id=3467`（`ORCL 大事件监控`）分别恢复为 `noop + skipped_noop`
+      - 这说明到 `14:00` 为止，失败对象仍在不同 heartbeat 模板间持续漂移，并未收敛到某一个固定坏模板
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 13:30:28.495` 的 `TEM大事件心跳监控` 还是 `parse_kind=JsonNoop`，但 `raw_preview` 仍先输出整段自然语言判断，再在尾部补 `{"status":"noop"}`
+    - `2026-04-20 14:00:26.179` 的同任务则直接跌回 `parse_kind=JsonUnknownStatus`，正文已经写出“有！4月9日与 Gilead 扩大合作、4月15日与 Predicta 合作、4月14日宣布 AACR/临床数据”等自然语言判断，却没有稳定收口到合法状态 JSON
+    - 同一 `14:00` 窗口里日志仍把失败收口为 `heartbeat 输出包含未知状态，任务已标记失败`，说明最新真实窗口仍会因为状态解析失败而静默跳过用户提醒
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 12:30-13:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 12:30:14 -> 13:00:21` 继续表现为“上一轮失败对象短暂自恢复、下一轮又换模板跌回 unknown status”的活跃漂移态：
+      - `run_id=3433`（`RKLB异动监控`，`executed_at=2026-04-20T12:30:14.984603+08:00`）在 `12:30` 窗口落成 `execution_failed + skipped_error`
+      - 同轮 `run_id=3436`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T12:30:22.744737+08:00`）也再次落成 `execution_failed + skipped_error`
+      - 到下一轮 `13:00`，`run_id=3444`（`RKLB异动监控`，`executed_at=2026-04-20T13:00:16.811561+08:00`）又恢复为 `noop + skipped_noop`
+      - 但同一 `13:00` 批次里，`run_id=3445/3446`（`Monitor_Watchlist_11`、`ORCL 大事件监控`）继续落成 `execution_failed + skipped_error`
+      - 这说明到 `13:00` 为止，问题仍不是单一 watchlist 模板损坏，而是 heartbeat 公共输出契约继续在 `RKLB -> Watchlist/ORCL` 等不同模板之间漂移
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 12:30:14.983` 的 `RKLB异动监控` 记录 `parse_kind=JsonUnknownStatus`，正文已写出“无新并购、无新 Neutron 进展、无新重大订单/发射失败”，却仍被升级为 `parse failure escalated`
+    - `2026-04-20 12:30:22.743` 的 `Monitor_Watchlist_11` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 仍逐项比较 11 只股票的触发价后失败收口
+    - `2026-04-20 13:00:16.810` 的 `RKLB异动监控` 又恢复为 `parse_kind=JsonNoop`，但 `raw_preview` 仍以 `<think>` 起头、依赖尾部 `{"status":"noop"}` 收口
+    - `2026-04-20 13:00:18.048` 的 `Monitor_Watchlist_11` 与 `13:00:21.175` 的 `ORCL 大事件监控` 同批继续记录 `parse_kind=JsonUnknownStatus` 并触发 `parse failure escalated`
+    - 同一 `13:00` 窗口里日志仍打印 `心跳任务未命中，本轮不发送`，说明“未知状态已升级为失败”和“渠道日志仍按 noop 口径描述”之间的观测口径不一致依旧存在
+  - 2026-04-20 11:30-12:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 11:30:20 -> 12:00:22` 继续表现为“上一轮失败对象短暂恢复，下一轮又换模板跌回 unknown status”的活跃漂移态：
+      - `run_id=3416`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T11:30:28.919909+08:00`）在 `11:30` 窗口落成 `execution_failed + skipped_error`
+      - 到下一轮 `12:00`，同一任务 `run_id=3425`（`executed_at=2026-04-20T12:00:22.396079+08:00`）又恢复为 `noop + skipped_noop`
+      - 但同一 `12:00` 批次里，失败对象漂移成 `run_id=3426`（`ORCL 大事件监控`，`executed_at=2026-04-20T12:00:22.521689+08:00`），再次落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3422/3423/3424`（`RKLB异动监控 / ASTS 重大异动心跳监控 / TEM大事件心跳监控`）则都回到 `noop + skipped_noop`
+      - 这说明到 `12:00` 为止，问题仍不是单一 watchlist 模板损坏，而是 heartbeat 公共输出契约继续在 `Watchlist -> ORCL` 等不同模板之间漂移
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 12:00:22.394` 的 `Monitor_Watchlist_11` 已恢复为 `parse_kind=JsonNoop`，但 `raw_preview` 仍先输出整段自然语言比较后才在尾部补 `{"status":"noop"}`，说明结构化成功依旧依赖脆弱的尾部提取
+    - `2026-04-20 12:00:22.520` 的 `ORCL 大事件监控` 同轮记录 `parse_kind=JsonUnknownStatus`，正文已经完成“跌幅未超过 5%、没有重大基本面事件”的判断，却仍被升级为 `parse failure escalated`
+    - `2026-04-20 12:00:20.339` 的 `RKLB异动监控` 与 `12:00:21.939` 的 `TEM大事件心跳监控` 则都被收口成 `JsonNoop`，进一步证明当前是模板间漂移而不是整批调度停摆
+  - 2026-04-20 10:30-11:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 10:30:14 -> 11:00:28` 继续表现为“上一轮刚有部分任务恢复为 `noop`，下一轮又有 heartbeat 模板跌回未知状态”的活跃漂移态：
+      - `run_id=3395`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T10:30:28.836822+08:00`）再次落成 `execution_failed + skipped_error`
+      - `run_id=3392`（`RKLB异动监控`，`executed_at=2026-04-20T10:30:14.647219+08:00`）同轮回落为 `execution_failed + skipped_error`
+      - 到下一轮 `11:00`，`run_id=3407`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T11:00:28.450536+08:00`）继续落成 `execution_failed + skipped_error`
+      - 但同一 `11:00` 批次里，`run_id=3403/3404/3405`（`RKLB异动监控`、`ORCL 大事件监控`、`TEM大事件心跳监控`）又暂时回到 `noop + skipped_noop`
+      - 这说明到 `11:00` 当前线上仍不是某个固定任务永久损坏，而是 heartbeat 结构化状态在不同模板之间持续漂移；前一轮失败的任务下一轮可能自恢复，另一些模板则继续靠脆弱解析侥幸收口
+  - 对应 `data/runtime/logs/hone-feishu.release-restart.log`：
+    - `2026-04-20 10:30:28.449` 的 `Monitor_Watchlist_11` 再次记录 `parse_kind=JsonUnknownStatus`，正文已逐项比较 `HIMS / MU / RKLB / LMND ...` 触发价，却仍被升级为 `parse failure escalated`
+    - `2026-04-20 11:00:28.449` 的同任务又一次记录 `parse_kind=JsonUnknownStatus`，说明它不是单轮偶发，而是在最近一小时连续两轮无法稳定收口成合法状态 JSON
+  - 2026-04-20 10:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 10:00:05 -> 10:00:37` 再次出现“上一轮多数任务还能 `noop/sent`，下一轮又有多条 heartbeat 集体跌回未知状态”的活跃漂移态：
+      - `run_id=3387`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T10:00:37.215258+08:00`）再次落成 `execution_failed + skipped_error`
+      - `run_id=3383`（`RKLB异动监控`，`executed_at=2026-04-20T10:00:21.905780+08:00`）同轮回落为 `execution_failed + skipped_error`
+      - `run_id=3380`（`小米破位预警`，`executed_at=2026-04-20T10:00:10.639534+08:00`）也在同一批次落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3378/3379/3381/3382/3384/3385`（`全天原油价格3小时播报 / 小米30港元破位预警 / TEM破位预警 / CAI破位预警 / ORCL 大事件监控 / TEM大事件心跳监控`）仍被记成 `noop + skipped_noop`
+      - `run_id=3386`（`ASTS 重大异动心跳监控`）继续 `completed + sent`
+      - 这说明到 `10:00` 当前线上依旧不是某个固定模板永久损坏，而是 heartbeat 结构化状态在不同任务之间持续漂移；同批任务既可能成功送达，也可能继续未知状态失败
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 08:31-09:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 08:31 -> 09:01` 继续表现为“上一轮局部失败、下一轮局部回摆但协议仍未收口”的活跃漂移态：
+      - `run_id=3342`（`ORCL 大事件监控`，`executed_at=2026-04-20T08:31:11.911397+08:00`）在 `08:31` 窗口再次落成 `execution_failed + skipped_error`
+      - 同一 `08:31` 批次里，`run_id=3341/3343/3344`（`RKLB异动监控`、`Monitor_Watchlist_11`、`TEM大事件心跳监控`）回到 `noop + skipped_noop`，`run_id=3345`（`ASTS 重大异动心跳监控`）则继续 `completed + sent`
+      - 到 `09:01` 窗口，`run_id=3358/3359/3361`（`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控`）又回摆成 `noop + skipped_noop`
+      - 但同一 `09:01` 批次里，`run_id=3362/3363`（`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`）继续 `completed + sent`，说明 heartbeat 公共输出契约仍主要依赖脆弱解析与模板漂移，而不是结构化状态已恢复稳定
+  - 对应 `data/runtime/logs/sidecar.log`：
+    - `2026-04-20 08:31:11.909` 的 `ORCL 大事件监控` 再次记录 `parse_kind=JsonUnknownStatus`，正文已经完成“跌幅未超过 5%、没有重大基本面事件”的判断，却仍被升级为 `parse failure escalated`
+    - `2026-04-20 09:01:17.165` 的 `小米30港元破位预警` 虽被收口成 `noop`，但日志继续显示 `starts_with_json=false`、`raw_preview` 仍以 `<think>` 起头，说明所谓恢复任务仍未回到稳定的纯 JSON 协议
+  - 2026-04-20 07:31-08:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 07:31 -> 08:01` 再次表现为“上一轮整批暂时恢复为 `noop`，下一轮又有多条 heartbeat 集体跌回 unknown status”的活跃漂移态：
+      - `run_id=3316/3317/3320/3321`（`RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`）在 `07:31` 窗口都还是 `noop + skipped_noop`
+      - 到 `08:01` 窗口，失败对象又漂移成 `run_id=3327/3328/3329`（`ORCL 大事件监控`、`Monitor_Watchlist_11`、`RKLB异动监控`），分别在 `2026-04-20T08:01:14-08:01:18+08:00` 落成 `execution_failed + skipped_error`
+      - 同一 `08:01` 批次里，`run_id=3322/3323/3324/3325/3326/3330`（`全天原油 / 小米30港元 / CAI / TEM破位 / 小米破位 / TEM大事件心跳监控`）仍被记成 `noop + skipped_noop`
+      - 这说明 heartbeat 公共结构化状态契约到 `08:01` 仍没有收口；失败对象只是从前一窗口的“整批暂时恢复”再次漂移回 `ORCL / Watchlist / RKLB` 组合，而不是问题已修复
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 08:01:14.673` 的 `ORCL 大事件监控` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成“价格未超过 5%，也没有重大事件”的判断，最终却仍被升级为 `parse failure escalated`
+    - `2026-04-20 08:01:15.256` 的 `Monitor_Watchlist_11` 继续记录 `parse_kind=JsonUnknownStatus`；正文已逐项比较 `HIMS / MU / RKLB / LMND ...` 的触发价，却仍没能稳定收口到合法状态 JSON
+    - `2026-04-20 08:01:18.792` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`；`raw_preview` 已明确写出“没有新的并购/发射失败/重大订单异常”，但输出仍停留在 `<think>...` 自由文本
+    - 同一 `08:01` 窗口里，恢复为 `JsonNoop` 的 `全天原油 / 小米30港元 / CAI / TEM破位 / 小米破位 / TEM大事件心跳监控` 依旧统一满足 `starts_with_json=false`，说明所谓“恢复”为 `noop` 的任务仍只是依赖 `<think>...JSON` 尾部侥幸提取，而不是协议已恢复
+  - 2026-04-20 06:31-07:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 06:31 -> 07:01` 继续表现为“上一轮刚回到 `noop` 的模板，下一轮又换一批对象跌回 unknown status”的活跃漂移态：
+      - `run_id=3300/3301`（`Monitor_Watchlist_11`、`ORCL 大事件监控`，`executed_at=2026-04-20T06:31:18.605044+08:00`、`2026-04-20T06:31:20.077291+08:00`）在 `06:31` 窗口落成 `execution_failed + skipped_error`
+      - 到 `07:01` 窗口，这两条又回到 `run_id=3311/3309` 的 `noop + skipped_noop`，但失败对象漂移成 `run_id=3308/3310`（`RKLB异动监控`、`TEM大事件心跳监控`），分别在 `2026-04-20T07:01:11.934337+08:00`、`2026-04-20T07:01:18.047455+08:00` 落成 `execution_failed + skipped_error`
+      - 同一 `06:31` 批次里，`run_id=3293/3294/3295/3296/3297/3298/3299`（`TEM破位 / 小米30港元 / CAI / 小米破位 / RKLB / ASTS / TEM大事件`）大多被记成 `noop + skipped_noop`
+      - 同一 `07:01` 批次里，`run_id=3302/3303/3304/3305/3306/3307/3309/3311`（`全天原油 / 小米30港元 / TEM破位 / CAI / ASTS / 小米破位 / ORCL / Monitor_Watchlist_11`）同样大多被记成 `noop + skipped_noop`
+      - 这说明 heartbeat 公共结构化状态契约在最新窗口仍没有收口；失败对象只是从 `Watchlist/ORCL` 漂移到 `RKLB/TEM大事件`，并不是问题被修复
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 06:31:18.604` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 先逐项比较 `HIMS / MU / RKLB / LMND ...` 的触发价，随后被升级为 `parse failure escalated`
+    - `2026-04-20 06:31:20.076` 的 `ORCL 大事件监控` 也记录 `parse_kind=JsonUnknownStatus`；正文已经完成“未超过 5% 且没有重大基本面事件”的判断，最终却仍只收口成 `<think>...</think>\n\n{}`
+    - 到 `2026-04-20 07:01:11.933`，失败对象漂移成 `RKLB异动监控`，日志再次记录 `parse_kind=JsonUnknownStatus`；`raw_preview` 已明确写出“没有新的并购/发射失败/重大订单异常”，却没有稳定收口成合法状态 JSON
+    - `2026-04-20 07:01:18.046` 的 `TEM大事件心跳监控` 同样记录 `parse_kind=JsonUnknownStatus`；正文已完成“价格条件未触发，但有进行中的 AACR/合作新闻”的判断，仍被升级为 `parse failure escalated`
+    - 同两轮窗口里，恢复为 `JsonNoop` 的 `ASTS / 全天原油 / 小米30港元 / TEM破位 / CAI / 小米破位 / ORCL / Monitor_Watchlist_11` 仍统一满足 `starts_with_json=false`，说明所谓“恢复”为 `noop` 的任务依旧依赖 `<think>...JSON` 尾部侥幸提取，而不是协议本身已经恢复
+  - 2026-04-20 04:31-05:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 04:31 -> 05:01` 继续出现“同一失败对象跨两个连续窗口不收口、其余任务仍靠尾部提取勉强运行”的活跃坏态：
+      - `run_id=3255`（`RKLB异动监控`，`executed_at=2026-04-20T04:31:11.078079+08:00`）在 `04:31` 窗口落成 `execution_failed + skipped_error`
+      - `run_id=3265`（同任务，`executed_at=2026-04-20T05:01:09.728356+08:00`）到下一轮继续落成 `execution_failed + skipped_error`，说明 `RKLB异动监控` 已跨两轮稳定失败
+      - `run_id=3258/3266`（`Monitor_Watchlist_11`）也在 `04:31` 与 `05:01` 连续两轮都落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3250/3251/3252/3253/3254/3256/3259` 与 `3261/3262/3263/3264/3267/3268`（`全天原油 / 小米30港元 / CAI / TEM破位 / 小米破位 / ORCL / TEM大事件`）虽然被记成 `noop + skipped_noop`，但日志仍统一满足 `starts_with_json=false`
+      - 同一 `05:01` 批次里，`run_id=3269/3270`（`TEM大事件心跳监控`、`ASTS 重大异动心跳监控`）又直接 `completed + sent`，说明这不是整批 scheduler 停摆，而是 heartbeat 结构化状态契约继续一边漂移失败、一边依赖脆弱解析送达
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 04:31:11.076` 与 `05:01:09.727` 的 `RKLB异动监控` 连续两轮都记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成“无新并购/无新火箭进度/无新订单异常”的判断后仍未收口成合法状态 JSON
+    - `2026-04-20 04:31:17.914` 与 `05:01:15.180` 的 `Monitor_Watchlist_11` 也连续两轮记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项比较 `HIMS / MU / RKLB / LMND ...` 触发价后失败收口
+    - 同两轮窗口里，恢复为 `JsonNoop` 的 `全天原油 / CAI / TEM破位 / ORCL / 小米30港元 / 小米破位 / TEM大事件` 仍统一满足 `starts_with_json=false`，说明所谓“恢复”依旧依赖 `<think>...JSON` 尾部侥幸提取状态，而不是协议已恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 03:31-04:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 03:31 -> 04:01` 继续出现“上一轮失败对象没有收口、下一轮又有别的模板重新跌回 unknown status”的活跃漂移态：
+      - `run_id=3235`（`RKLB异动监控`，`executed_at=2026-04-20T03:31:13.934049+08:00`）在 `03:31` 窗口落成 `execution_failed + skipped_error`
+      - 到 `04:01` 窗口，`run_id=3246`（同任务，`executed_at=2026-04-20T04:01:17.190463+08:00`）继续落成 `execution_failed + skipped_error`，说明 `RKLB异动监控` 已跨两个连续窗口稳定失败
+      - 同一 `04:01` 批次里，`run_id=3245`（`小米破位预警`，`executed_at=2026-04-20T04:01:16.969390+08:00`）也再次落成 `execution_failed + skipped_error`
+      - 而同批 `run_id=3240/3241/3242/3243/3244/3247`（`CAI / TEM破位 / ORCL / 小米30港元 / TEM大事件 / Monitor_Watchlist_11`）虽然被记成 `noop + skipped_noop`，但最新日志仍统一是 `starts_with_json=false`
+      - `run_id=3248`（`ASTS 重大异动心跳监控`）继续 `completed + sent`，说明这不是整批 scheduler 故障，而是 heartbeat 结构化状态契约继续在不同模板间漂移
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 03:31:13.932` 的 `RKLB异动监控` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“结论：条件未触发，返回 noop”，最终却仍只剩 `<think>...</think>\n\n{}`
+    - `2026-04-20 04:01:16.968` 的 `小米破位预警` 再次记录 `parse_kind=JsonUnknownStatus`；`raw_preview` 已根据旧行情与回购数据完成“未触发”判断，却仍无法稳定收口到合法状态 JSON
+    - `2026-04-20 04:01:17.189` 的 `RKLB异动监控` 连续第二轮记录 `parse_kind=JsonUnknownStatus`，说明失败并不是上一轮偶发
+    - 同一 `04:01` 窗口里，`TEM破位 / CAI / ORCL / 小米30港元 / Monitor_Watchlist_11 / TEM大事件` 虽恢复为 `JsonNoop`，但 `raw_preview` 仍统一以 `<think>` 开头、`starts_with_json=false`，说明所谓“恢复”依旧依赖尾部 JSON 提取，而不是协议本身已经恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 02:31-03:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 02:31 -> 03:01` 再次出现“上一轮同批大多侥幸 `noop`，下一轮又有多条 heartbeat 集体跌回 unknown status”的活跃抖动态：
+      - `run_id=3210`（`小米破位预警`，`executed_at=2026-04-20T02:31:05.992323+08:00`）在 `02:31` 窗口落成 `execution_failed + skipped_error`
+      - 同一 `02:31` 批次里，`run_id=3211/3212/3213/3214/3215/3216/3217/3218`（`TEM破位 / CAI破位 / 小米30港元 / RKLB异动 / Monitor_Watchlist_11 / ORCL / ASTS / TEM大事件`）大多暂时恢复为 `noop + skipped_noop`
+      - 仅过约 30 分钟，到 `03:01` 窗口，失败对象立即扩散成 `run_id=3222/3223/3224/3225`（`小米破位预警 / RKLB异动监控 / Monitor_Watchlist_11 / TEM大事件心跳监控`），分别在 `2026-04-20T03:01:09-03:01:18+08:00` 再次落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3219/3220/3221/3226`（`小米30港元 / CAI / TEM破位 / ORCL`）则又恢复为 `noop + skipped_noop`，`run_id=3227/3228`（`ASTS / 全天原油价格3小时播报`）继续 `completed + sent`
+      - 这说明 heartbeat 公共结构化状态契约在最新窗口依旧没有收口；上一轮暂时恢复的 `RKLB / Watchlist / TEM大事件` 到下一轮又重新跌回 `unknown status`，而 `noop` 任务仍只是依赖脆弱的尾部 JSON 提取
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 02:31:05.991` 的 `小米破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“获取不到数据，返回 noop”，最终却仍只剩 `<think>...</think>\n\n{}`
+    - `2026-04-20 02:31:13.037` 的 `Monitor_Watchlist_11`、`02:31:14.050` 的 `ORCL 大事件监控`、`02:31:15.278` 的 `ASTS 重大异动心跳监控` 与 `02:31:26.102` 的 `TEM大事件心跳监控` 都暂时恢复成 `JsonNoop`，但统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头，说明所谓恢复依旧依赖 `<think>...JSON` 尾部侥幸提取
+    - 到 `2026-04-20 03:01:14.826`、`03:01:17.858`、`03:01:18.091`，`RKLB异动监控 / Monitor_Watchlist_11 / TEM大事件心跳监控` 又分别记录 `parse_kind=JsonUnknownStatus`，失败对象从 `02:31` 的单条 `小米破位预警` 漂移回复杂事件/监控模板
+    - 同一 `03:01` 窗口里，`CAI / TEM破位 / 小米30港元 / ORCL` 虽恢复为 `JsonNoop`，但日志仍统一表现为 `starts_with_json=false`，说明最新一轮所谓“成功收口”仍不是协议恢复，只是继续从受污染的自由文本尾部提取状态
+  - 2026-04-20 01:31-02:02 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 01:31 -> 02:02` 继续出现“上一轮部分模板侥幸恢复、下一轮又换任务模板重新跌回 unknown status”的活跃抖动态：
+      - `run_id=3189`（`全天原油价格3小时播报`，`executed_at=2026-04-20T01:31:05.131785+08:00`）在 `01:31` 窗口落成 `execution_failed + skipped_error`
+      - 同轮 `run_id=3195`（`ORCL 大事件监控`，`executed_at=2026-04-20T01:31:14.736808+08:00`）也再次落成 `execution_failed + skipped_error`
+      - 到 `02:01` 窗口，失败对象继续漂移成 `run_id=3204`（`Monitor_Watchlist_11`）、`3206`（`TEM大事件心跳监控`）、`3207`（`ORCL 大事件监控`），分别在 `2026-04-20T02:01:15-02:01:37+08:00` 落成 `execution_failed + skipped_error`
+      - 同一批里，`run_id=3197`（`ASTS 重大异动心跳监控`）在 `01:31` 仍是 `completed + sent`，但 `run_id=3208` 到 `02:02` 又回落为 `noop + skipped_noop`；`run_id=3190/3191/3193/3194/3196/3198/3199/3200/3201/3202/3203/3205` 则大多恢复为 `noop + skipped_noop`
+      - 这说明 heartbeat 公共结构化状态契约到现在仍未恢复，失败对象继续在“时间型播报 / 复杂 watchlist / 事件监控”之间漂移，而所谓恢复任务依旧依赖脆弱的尾部 JSON 提取
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 01:31:05.130` 的 `全天原油价格3小时播报` 记录 `parse_kind=JsonUnknownStatus`；正文已完成“当前 01:30 不满足每 3 小时播报条件”的时间判断，却仍未稳定收口到合法状态 JSON
+    - `2026-04-20 01:31:14.736` 与 `02:01:37.623` 的 `ORCL 大事件监控` 都记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成价格与事件条件判断后仍被升级为 `parse failure escalated`
+    - `2026-04-20 02:01:15.636` 的 `Monitor_Watchlist_11` 与 `02:01:20.145` 的 `TEM大事件心跳监控` 再次记录 `parse_kind=JsonUnknownStatus`，说明失败对象并未收敛到单一模板
+    - 同两轮窗口里，恢复为 `JsonNoop` 的 `CAI / TEM破位 / RKLB异动 / 小米预警 / ASTS` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头，说明所谓“恢复”依旧依赖 `<think>...JSON` 尾部侥幸提取，而不是上游协议已恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-20 00:31-01:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-20 00:31 -> 01:01` 继续出现“同一 heartbeat 模板连续失败，且同批其它任务只是侥幸恢复”的活跃坏态：
+      - `run_id=3178`（`Monitor_Watchlist_11`，`executed_at=2026-04-20T00:31:21.068797+08:00`）落成 `execution_failed + skipped_error`
+      - 仅过 30 分钟，`run_id=3185`（同任务，`executed_at=2026-04-20T01:01:23.136625+08:00`）再次落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3170/3171/3172/3173/3174/3175/3176/3177/3179` 与 `3180/3181/3182/3183/3184/3186/3187` 大多恢复为 `noop + skipped_noop`，`run_id=3188`（`TEM大事件心跳监控`）则又回摆成 `completed + sent`
+      - 这说明结构化状态契约并未稳定恢复；复杂 watchlist 模板仍能跨两个连续窗口直接失败，而其它模板所谓“恢复”依旧只是脆弱的尾部提取
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-20 00:31:21.067` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项比较 `HIMS / MU / RKLB / LMND ...` 的触发价后才失败收口
+    - `2026-04-20 01:01:23.136` 的同任务再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 仍是逐项价格比较后没有稳定收口到合法状态 JSON
+    - 同两轮窗口里，恢复为 `JsonNoop` 的 `CAI / TEM破位 / ORCL / RKLB异动 / ASTS` 仍统一满足 `starts_with_json=false`，说明所谓恢复依然依赖 `<think>...JSON` 尾部侥幸提取，而不是上游协议已恢复
+    - 这组最新样本说明：故障不只是“失败对象在模板间漂移”，也已经表现为 `Monitor_Watchlist_11` 在相邻两个窗口稳定连续失败
+  - 2026-04-19 21:30-22:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 21:30 -> 22:00` 继续出现“上一轮失败对象没有真正修复，下一轮又漂移到别的 heartbeat 模板”的活跃抖动态：
+      - `run_id=3110/3114`（`RKLB异动监控`、`Monitor_Watchlist_11`，`executed_at=2026-04-19T21:30:14-21:30:19+08:00`）在 `21:30` 窗口落成 `execution_failed + skipped_error`
+      - 到 `22:00` 窗口，`run_id=3125`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T22:00:25.726044+08:00`）短暂恢复为 `noop + skipped_noop`
+      - 但失败对象又漂移成 `run_id=3119`（`小米30港元破位预警`，`executed_at=2026-04-19T22:00:12.176402+08:00`），再次落成 `execution_failed + skipped_error`
+      - 同一 `22:00` 批次里，`run_id=3116/3117/3118/3120/3121/3124`（`原油 / CAI / 小米 / TEM破位 / ORCL / TEM大事件`）都只是 `noop + skipped_noop`，说明公共结构化状态契约仍未稳定，只是失败对象在不同模板间轮换
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 21:30:14.630` 的 `RKLB异动监控` 记录 `parse_kind=JsonUnknownStatus`，正文已经完成“无新并购/无新火箭进度/无新订单异常”的判断，却仍未稳定收口到合法状态 JSON
+    - `2026-04-19 21:30:19.109` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，文本逐项比较 `HIMS / MU / RKLB / LMND ...` 阈值后仍被升级为 `parse failure escalated`
+    - `2026-04-19 22:00:12.176` 的 `小米30港元破位预警` 最新又落成 `execution_failed + skipped_error`，说明故障不是单个任务偶发，而是 heartbeat 公共协议继续在不同模板间漂移
+    - 同一 `22:00` 窗口里，恢复成 `noop` 的任务依旧没有稳定的结构化 `deliver_preview`，说明所谓“恢复”仍主要依赖脆弱的尾部状态提取，而不是上游输出契约已经恢复
+  - 2026-04-19 20:31-21:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 20:31 -> 21:01` 继续出现“上一轮失败对象暂时恢复、下一轮又换模板重新跌回 unknown status”的活跃抖动态：
+      - `run_id=3092`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T20:31:19.875818+08:00`）在 `20:31` 窗口落成 `execution_failed + skipped_error`
+      - 到 `21:01` 窗口，`run_id=3101`（同任务，`executed_at=2026-04-19T21:01:21.381034+08:00`）又恢复为 `noop + skipped_noop`
+      - 同一 `21:01` 批次里，失败对象改为 `run_id=3098/3099`（`小米破位预警`、`RKLB异动监控`，`executed_at=2026-04-19T21:01:10-21:01:10+08:00`），两条再次落成 `execution_failed + skipped_error`
+      - 同批 `run_id=3095/3096/3097/3100/3101/3103`（`TEM / CAI / 小米30港元 / ORCL / Monitor_Watchlist_11 / TEM大事件`）恢复为 `noop + skipped_noop`，`run_id=3102/3105`（`原油 / ASTS`）继续 `completed + sent`
+      - 这说明缺陷并未因为 `20:31` 的单个失败样本而收口；故障仍在 watchlist、单标的阈值和事件监控模板之间持续漂移
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 20:31:19.875` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项比较 `HIMS / MU / RKLB / LMND ...` 的触发价后才失败收口
+    - `2026-04-19 21:01:10.107` 的 `小米破位预警` 记录 `parse_kind=JsonUnknownStatus`，正文已明确写出“01810.HK 数据未返回，因此应返回 noop”，最终却仍只剩 `<think>...</think>\n\n{}`
+    - `2026-04-19 21:01:10.996` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，文本已经完成“无新并购/无新火箭进度/无新订单异常”的判断，却仍没能稳定收口到合法状态 JSON
+    - 同一 `21:01` 窗口里，恢复成 `JsonNoop` 的 `TEM / CAI / ORCL / Monitor_Watchlist_11 / TEM大事件` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头，说明这些所谓恢复依旧依赖尾部侥幸提取状态
+  - 2026-04-19 19:31-20:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 19:31 -> 20:01` 继续出现“上一轮失败对象短暂漂移、下一轮又换模板重新跌回 unknown status”的活跃抖动态：
+      - `run_id=3067/3068/3071`（`小米破位预警`、`ORCL 大事件监控`、`CAI破位预警`，`executed_at=2026-04-19T19:31:17-19:31:19+08:00`）在 `19:31` 窗口同时落成 `execution_failed + skipped_error`
+      - 到 `20:01` 窗口，上述三条又恢复为 `noop + skipped_noop`，但失败对象漂移成 `run_id=3079`（`RKLB异动监控`，`executed_at=2026-04-19T20:01:15.795633+08:00`），再次落成 `execution_failed + skipped_error`
+      - 同一 `20:01` 批次里，`run_id=3074/3075/3076/3077/3078/3080/3082`（`原油 / TEM / CAI / 小米30港元 / 小米 / ORCL / Monitor_Watchlist_11`）被记为 `noop + skipped_noop`，`run_id=3081/3083`（`TEM大事件 / ASTS`）继续 `completed + sent`
+      - 这说明缺陷并未因为 `19:31` 的部分失败样本自行恢复而收口，故障仍在不同 heartbeat 模板之间持续漂移；同批其它任务的所谓恢复依旧建立在脆弱解析之上
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 19:31:17.382` 的 `小米破位预警`、`19:31:18.332` 的 `ORCL 大事件监控`、`19:31:19.912` 的 `CAI破位预警` 都记录 `parse_kind=JsonUnknownStatus`
+    - 这三条 `raw_preview` 都先完成条件判断，再以 `<think>...</think>\n\n{}` 或自由文本结尾被升级为 `parse failure escalated`，说明失败并不来自工具缺失，而是结构化状态没有稳定收口
+    - `2026-04-19 20:01:15.794` 的 `RKLB异动监控` 又再次记录 `parse_kind=JsonUnknownStatus`；正文已完成新闻、并购与价格条件判断，却仍未输出合法状态 JSON
+    - 同一 `20:01` 窗口里，恢复成 `JsonNoop` 的 `全天原油价格3小时播报`、`TEM破位预警`、`CAI破位预警`、`ORCL 大事件监控`、`Monitor_Watchlist_11` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头，说明“恢复”为 `noop` 的任务依旧依赖尾部侥幸提取状态
+  - 2026-04-19 18:31-19:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 18:31 -> 19:01` 再次出现“上一轮还是正常 noop，下一轮又漂移回 unknown status”的活跃抖动态：
+      - `run_id=3044`（`全天原油价格3小时播报`，`executed_at=2026-04-19T18:31:05.369002+08:00`）在 `18:31` 窗口仍是 `noop + skipped_noop`
+      - 仅过 30 分钟，到 `run_id=3054`（同任务，`executed_at=2026-04-19T19:01:04.739613+08:00`）就回落成 `execution_failed + skipped_error`
+      - 同一 `19:01` 批次里，`run_id=3056/3059/3060/3061`（`CAI破位预警`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`RKLB异动监控`）又恢复为 `noop + skipped_noop`，`run_id=3063`（`ASTS 重大异动心跳监控`）继续 `completed + sent`
+      - 这说明缺陷仍不是单个模板永久损坏，而是继续在“时间条件 heartbeat / 价格阈值任务 / 事件监控”之间漂移；同批其它任务所谓恢复仍建立在脆弱解析之上
+  - 对应 `data/runtime/logs/hone-feishu.release-restart.log`：
+    - `2026-04-19 19:01:04.738` 的 `全天原油价格3小时播报` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“当前是 19:00:59，不在 [0,3,6,9,12,15,18,21]，所以条件不满足，应返回 noop”，最终却仍只剩 `<think>...</think>\n\n{}`
+    - 同一 `19:01` 窗口里，`CAI破位预警`、`TEM大事件心跳监控`、`Monitor_Watchlist_11`、`RKLB异动监控` 虽分别恢复成 `JsonNoop`，但 `raw_preview` 仍统一以 `<think>` 开头、`starts_with_json=false`，说明“恢复”为 `noop` 的任务依旧依赖尾部侥幸提取状态
+    - 这组最新样本说明：`全天原油价格3小时播报` 已从 `18:31` 的正常 noop 再次漂移回 `JsonUnknownStatus`，Heartbeat 公共结构化状态契约在最近一小时依旧没有收口
+  - 2026-04-19 17:30-18:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 17:30 -> 18:00` 继续维持“同一批 heartbeat 里部分任务失败、部分任务靠尾部侥幸恢复”的活跃漂移态：
+      - `run_id=3029`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T17:30:17.442435+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=3030`（`RKLB异动监控`，`executed_at=2026-04-19T17:30:18.189754+08:00`）同窗继续落成 `execution_failed + skipped_error`
+      - 到 `18:00` 窗口，失败对象又漂移成 `run_id=3035`（`CAI破位预警`，`executed_at=2026-04-19T18:00:10.233547+08:00`）单独失败
+      - 同一 `18:00` 批次里，`run_id=3034/3036/3037/3038/3039/3041`（`小米30港元 / TEM / RKLB / ORCL / Monitor_Watchlist_11 / 小米破位预警`）又恢复成 `noop + skipped_noop`，`run_id=3040/3042/3043`（`原油 / TEM大事件 / ASTS`）则继续正常触发并送达
+    - 这说明最新一小时里，故障仍不是“某个固定模板永久损坏”，而是继续在 `Monitor_Watchlist_11`、`RKLB`、`CAI` 等任务之间漂移；同批其它任务所谓恢复仍建立在脆弱解析之上
+  - 对应 `data/runtime/logs/hone-feishu.release-restart.log`：
+    - `2026-04-19 17:30:17.441` 的 `Monitor_Watchlist_11` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项比较 `HIMS / MU / RKLB / LMND ...` 的触发价后才失败收口
+    - `2026-04-19 17:30:18.188` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，正文已完成价格、新闻与并购条件判断后仍没能稳定收口到合法状态 JSON
+    - `2026-04-19 18:00:10.232` 的 `CAI破位预警` 记录 `parse_kind=JsonUnknownStatus`，文本已经明确写出“条件未满足，应输出 noop”，最终却仍只剩 `<think>...</think>\n\n{}`
+    - 同一 `18:00` 窗口里，恢复成 `JsonNoop` 或 `JsonTriggered` 的任务依旧统一满足 `starts_with_json=false`，说明所谓恢复仍依赖从自由文本尾部勉强提取状态，而不是协议已稳定
+  - 2026-04-19 16:30-17:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 16:30 -> 17:00` 继续维持“同一批 heartbeat 里部分任务暂时恢复、部分任务继续失败，且失败对象再次漂移”的活跃态：
+      - `run_id=3004`（`全天原油价格3小时播报`，`executed_at=2026-04-19T16:30:05.661281+08:00`）在 `16:30` 窗口先落成 `execution_failed + skipped_error`
+      - `run_id=3010`（`RKLB异动监控`，`executed_at=2026-04-19T16:30:20.506346+08:00`）同窗继续落成 `execution_failed + skipped_error`
+      - `run_id=3012`（`ASTS 重大异动心跳监控`，`executed_at=2026-04-19T16:30:37.743228+08:00`）则仍然 `completed + sent + delivered=1`，说明不是整批 scheduler 故障
+      - 仅过 30 分钟，到 `17:00` 窗口，失败对象又漂移成 `run_id=3018`（`小米破位预警`）、`3021`（`RKLB异动监控`）、`3022`（`Monitor_Watchlist_11`），三条都落成 `execution_failed + skipped_error`
+      - 同一 `17:00` 批次里，`run_id=3014/3015/3016/3017/3019/3020/3023`（`全天原油 / 小米30港元 / CAI / TEM / TEM大事件 / ASTS / ORCL`）又恢复为 `noop + skipped_noop`
+    - 这说明最新一小时里，故障既没有从 `15:30-16:00` 的漂移态收口，也没有固定在单一模板；`全天原油价格3小时播报` 与 `小米破位预警` 都已新漂移进失败队列，而 `RKLB异动监控` 仍跨两个窗口连续失败
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 16:30:05.660` 的 `全天原油价格3小时播报` 记录 `parse_kind=JsonUnknownStatus`，正文已写明“17点不在播报时间点，应返回 noop”，最终却仍只收口成 `<think>...</think>\n\n{}`
+    - `2026-04-19 17:00:14.163` 的 `小米破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已写明“当前价格 32.00 港元，没有跌破 30 港元，所以应该返回 noop”，最终仍被升级为 `parse failure escalated`
+    - `2026-04-19 17:00:17.578` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续先完成行情与新闻判断后才失败收口
+    - `2026-04-19 17:00:20.686` 的 `Monitor_Watchlist_11` 也再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项枚举 `HIMS / MU / RKLB / LMND ...` 的触发价比较
+    - 同一 `17:00` 窗口里 `全天原油 / 小米30港元 / CAI / TEM / TEM大事件 / ASTS / ORCL` 虽恢复成 `JsonNoop`，但日志仍统一表现为 `starts_with_json=false`，说明所谓“恢复”依旧依赖尾部侥幸提取状态
+  - 2026-04-19 15:30-16:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 15:30 -> 16:00` 继续维持“同一批 heartbeat 里一部分任务侥幸恢复、另一部分直接失败”的漂移态：
+      - `run_id=2992`（`RKLB异动监控`，`executed_at=2026-04-19T15:30:23.550061+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=2990`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T15:30:20.085393+08:00`）暂时恢复为 `noop + skipped_noop`
+      - 仅过 30 分钟，到 `run_id=3001`（同任务，`2026-04-19T16:00:20.688135+08:00`）又回落成 `execution_failed + skipped_error`
+      - 同一 `16:00` 窗口里，`run_id=3000`（`RKLB异动监控`）与 `run_id=2997`（`CAI破位预警`）也同时落成 `execution_failed + skipped_error`
+      - 同窗 `run_id=2999/2998/2995/2994/3002/3003`（`ASTS / 小米30港元 / TEM / 全天原油 / TEM大事件 / ORCL`）则继续落成 `noop + skipped_noop`
+    - 这说明最新一小时里，故障并没有从 `14:30-15:00` 的漂移态收口，反而继续扩散到 `CAI`，并且 `Monitor_Watchlist_11` 出现“15:30 暂时恢复、16:00 再次失败”的抖动
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 15:30:23.548` 的 `RKLB异动监控` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 仍先完成新闻与价格判断，再被升级为 `parse failure escalated`
+    - `2026-04-19 16:00:10.438` 的 `CAI破位预警` 记录 `parse_kind=JsonUnknownStatus`，正文已写明“没有跌破，应输出 noop”，但最终只返回 `<think>...</think>\n\n{}`
+    - `2026-04-19 16:00:20.550` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`
+    - `2026-04-19 16:00:20.687` 的 `Monitor_Watchlist_11` 也再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 继续逐项枚举 `HIMS / MU / RKLB / LMND ...` 触发价比较
+    - 同一 `16:00` 窗口里 `TEM/ORCL/TEM大事件` 虽恢复成 `JsonNoop`，但 `starts_with_json=false` 仍未消失，说明所谓“恢复”依旧依赖尾部侥幸提取状态
+  - 2026-04-19 14:30-15:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 14:30 -> 15:00` 继续保持“同一批 heartbeat 里部分任务失败、部分任务恢复或正常送达”的漂移态：
+      - `run_id=2968`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T14:30:17.394918+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=2978`（同一任务，`executed_at=2026-04-19T15:00:21.275118+08:00`）继续落成 `execution_failed + skipped_error`
+      - `run_id=2971`（`RKLB异动监控`，`executed_at=2026-04-19T14:30:20.833962+08:00`）在 `14:30` 失败，但 `run_id=2979`（`2026-04-19T15:00:21.822364+08:00`）又恢复为 `noop + skipped_noop`
+      - 同窗 `run_id=2973` 与 `2983`（`ASTS 重大异动心跳监控`）仍连续两轮 `completed + sent + delivered=1`
+      - `run_id=2972/2980`（`ORCL 大事件监控`）与 `2964/2982`（`全天原油价格3小时播报`）分别保持 `noop + skipped_noop` 与 `completed + sent`
+    - 这说明最新一小时里，Heartbeat 公共协议仍未恢复稳定：复杂 watchlist 模板在两个连续窗口都持续失败，`RKLB` 则继续表现为“上一轮失败、下一轮恢复”的抖动态
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 14:30:17.394` 与 `15:00:21.273` 的 `Monitor_Watchlist_11` 连续记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 仍以 `<think>` 开头并逐项枚举 `HIMS / MU / RKLB / LMND ...` 的触发价比较
+    - `2026-04-19 14:30:20.833` 的 `RKLB异动监控` 继续记录 `parse_kind=JsonUnknownStatus`，正文已完成新闻与价格判断后仍被升级为 `parse failure escalated`
+    - `2026-04-19 15:00` 同窗里 `TEM/CAI/ORCL/TEM大事件` 又恢复为 `JsonNoop`，但 `starts_with_json=false` 仍未消失，说明所谓“恢复”仍依赖尾部侥幸提取状态
+    - 最近一小时的链路现象依旧不是整批调度故障，而是 heartbeat 结构化状态契约在不同任务模板间持续漂移
+  - 2026-04-19 13:00-14:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 13:00 -> 14:00` 继续呈现“同一批 heartbeat 一部分失败、一部分恢复或正常触发”的漂移态：
+      - `run_id=2941`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T13:00:19.166163+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=2951`（同一任务，`executed_at=2026-04-19T13:30:16.920945+08:00`）又恢复为 `execution_failed + skipped_error` 之外的 `noop + skipped_noop`
+      - `run_id=2960`（同一任务，`executed_at=2026-04-19T14:00:23.675297+08:00`）再次回落成 `execution_failed + skipped_error`
+      - 同一窗口里，`run_id=2943/2950/2956`（`ORCL 大事件监控`）与 `run_id=2944/2955`（`全天原油价格3小时播报`）仍保持 `noop + skipped_noop`
+      - `run_id=2953` 与 `2963`（`ASTS 重大异动心跳监控`）则连续两轮 `completed + sent + delivered=1`
+    - 这说明最新一小时里，Heartbeat 公共协议仍未恢复稳定：复杂 watchlist 模板持续在 `skipped_noop` 与 `skipped_error` 之间抖动，而同批其它任务只是暂时稳定
+  - 对应 `data/runtime/logs/web.log`：
+    - `2026-04-19 13:00:00.352`、`13:30:00.315`、`14:00:00.289` 同一批 heartbeat 都被正常拉起，说明不是调度器未触发
+    - `13:00` 与 `14:00` 两个窗口都能在 `cron_job_runs` 看到 `Monitor_Watchlist_11` 的 `heartbeat 输出包含未知状态，任务已标记失败`
+    - `13:30` 同批里 `ASTS 重大异动心跳监控` 已正常完成并发送，进一步排除“整批 scheduler 不可用”的可能
+    - 最近一小时链路级现象更接近“Heartbeat 结构化状态契约仍在单任务级抖动”，而非全局发送/渠道故障
+  - 2026-04-19 11:30-12:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 11:30 -> 12:00` 继续表现为“同一批 heartbeat 里个别任务失败、其余任务靠尾部提取勉强恢复”的漂移态：
+      - `run_id=2905`（`CAI破位预警`，`executed_at=2026-04-19T11:30:08.513547+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=2908`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T11:30:19.686715+08:00`）同窗继续落成 `execution_failed + skipped_error`
+      - 到 `12:00` 窗口，`run_id=2917`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T12:00:23.905425+08:00`）再次落成 `execution_failed + skipped_error`
+      - 同一 `12:00` 批次里，`run_id=2913`（`CAI破位预警`）、`2916`（`RKLB异动监控`）、`2918`（`ORCL 大事件监控`）、`2920`（`TEM大事件心跳监控`）又恢复为 `noop + skipped_noop`
+      - 这说明故障仍未收敛到单一任务：`Monitor_Watchlist_11` 连续两轮失败，`CAI破位预警` 则在 11:30 失败后 12:00 又回到伪恢复态
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 11:30:19.686` 与 `12:00:23.904` 的 `Monitor_Watchlist_11` 连续记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 都以 `<think>` 起头并逐项比较 11 只股票触发价，随后被升级为 `parse failure escalated`
+      - `2026-04-19 12:00:19.929` 的 `RKLB异动监控` 记录 `parse_kind=JsonNoop`，但 `raw_preview` 仍以 `<think>` 起头并围绕 `Mynaric` 收购与新闻条件做自由文本推演
+      - `2026-04-19 12:00:27.394` 的 `ORCL 大事件监控` 与 `12:00:31.645` 的 `TEM大事件心跳监控` 也都继续满足 `starts_with_json=false`
+    - 这组 `11:30 -> 12:00` 样本说明：heartbeat 结构化输出契约仍没有恢复稳定；一部分任务仍直接失败，另一部分则继续依赖受污染输出尾部侥幸提取 `noop`
+  - 2026-04-19 11:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 10:30 -> 11:00` 继续表现为“同一批 heartbeat 里一部分任务失败、另一部分任务自行恢复”的抖动态：
+      - `run_id=2888`（`ORCL 大事件监控`，`executed_at=2026-04-19T10:30:14.717234+08:00`）落成 `execution_failed + skipped_error`
+      - `run_id=2889`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T10:30:21.530734+08:00`）同窗落成 `execution_failed + skipped_error`
+      - `run_id=2891`（`TEM大事件心跳监控`，`executed_at=2026-04-19T10:30:23.191349+08:00`）同窗落成 `execution_failed + skipped_error`
+      - 到 `11:00` 窗口，`run_id=2900`（`Monitor_Watchlist_11`）与 `run_id=2902`（`TEM大事件心跳监控`）又恢复为 `noop + skipped_noop`，但 `run_id=2901`（`ORCL 大事件监控`，`executed_at=2026-04-19T11:00:32.382342+08:00`）继续落成 `execution_failed + skipped_error`
+      - 同一小时里同批任务出现“10:30 失败、11:00 局部恢复但 ORCL 仍失败”的组合，说明缺陷仍在活跃漂移，并未收敛到单一模板或单一任务
+    - 对应 `data/runtime/logs/hone-feishu.release-restart.log`：
+      - `2026-04-19 10:30:14.715` 的 `ORCL 大事件监控` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成日内跌幅、重大新闻与触发条件判断，随后被升级为 `parse failure escalated`
+      - `2026-04-19 10:30:21.526` 的 `Monitor_Watchlist_11` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 逐项枚举 `HIMS / MU / RKLB / LMND ...` 的阈值比较后仍未收口到合法状态 JSON
+      - `2026-04-19 10:30:23.189` 的 `TEM大事件心跳监控` 也记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已列出 `Gilead` 合作、`AACR 2026` 摘要等判断，但末尾仍停留在 `<think> + 自由文本`
+      - 到 `11:00` 窗口，`Monitor_Watchlist_11` 与 `TEM大事件心跳监控` 虽恢复为 `JsonNoop`，但 `raw_preview` 仍继续以 `<think>` 开头；`ORCL 大事件监控` 则在 `2026-04-19 11:00:32.381` 再次记录 `parse_kind=JsonUnknownStatus`
+    - 这组 `10:30 -> 11:00` 样本说明：故障仍是生产活跃问题，且同一小时内既出现“未知状态直接失败”，又出现“污染输出尾部侥幸提取 `noop`”的伪恢复，heartbeat 结构化输出契约没有真正恢复稳定
+  - 2026-04-19 10:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 09:30 -> 10:00` 再次出现“上一轮部分恢复、下一轮又漂移失败”的抖动态：
+      - `run_id=2878`（`RKLB异动监控`，`executed_at=2026-04-19T10:00:21.202768+08:00`）再次落成 `execution_failed + skipped_error`
+      - `run_id=2879`（`Monitor_Watchlist_11`，`executed_at=2026-04-19T10:00:23.131306+08:00`）同窗再次落成 `execution_failed + skipped_error`
+      - `run_id=2881`（`ORCL 大事件监控`，`executed_at=2026-04-19T10:00:24.567554+08:00`）也重新落成 `execution_failed + skipped_error`
+      - 同一 `10:00` 批次里，`run_id=2873`（`全天原油价格3小时播报`）、`2874`（`小米30港元破位预警`）、`2875`（`TEM破位预警`）、`2876`（`CAI破位预警`）、`2877`（`小米破位预警`）、`2880`（`TEM大事件心跳监控`）恢复为 `noop + skipped_noop`，`run_id=2882`（`ASTS 重大异动心跳监控`）则继续 `completed + sent`
+      - 这说明故障仍未收敛到单一模板，而是在 `RKLB / ORCL / Monitor_Watchlist_11` 之间持续漂移；同窗其余 heartbeat 依旧依赖尾部侥幸提取 `noop`
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 10:00:21.201` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 先完整列出 `Mynaric` 收购、SpaceX IPO 相关新闻与价格判断，随后被升级为 `parse failure escalated`
+      - `2026-04-19 10:00:23.130` 的 `Monitor_Watchlist_11` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 逐项枚举 `HIMS / MU / RKLB / LMND ...` 的阈值比较后仍未收口到合法状态 JSON
+      - `2026-04-19 10:00:24.566` 的 `ORCL 大事件监控` 同样记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 先完成股价、日内波动与事件条件判断，随后失败收口
+      - 同窗恢复成功的 `全天原油价格3小时播报`、`小米30港元破位预警`、`TEM破位预警`、`CAI破位预警`、`小米破位预警`、`TEM大事件心跳监控` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头；说明“恢复”为 `JsonNoop` 的任务依然依赖受污染输出尾部侥幸提取状态，而不是协议已经恢复
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+  - 2026-04-19 09:00 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 08:30 -> 09:00` 继续保持“同批 heartbeat 里部分任务侥幸恢复、部分任务仍失败”的漂移态：
+      - `run_id=2853`（`小米30港元破位预警`，`executed_at=2026-04-19T09:00:12.853178+08:00`）再次落成 `execution_failed + skipped_error`
+      - `run_id=2854`（`RKLB异动监控`，`executed_at=2026-04-19T09:00:16.867470+08:00`）同窗再次落成 `execution_failed + skipped_error`
+      - 同一 `09:00` 批次里，`run_id=2851`（`TEM破位预警`）、`2852`（`CAI破位预警`）、`2855`（`Monitor_Watchlist_11`）、`2856`（`TEM大事件心跳监控`）、`2857`（`小米破位预警`）、`2858`（`全天原油价格3小时播报`）、`2859`（`ORCL 大事件监控`）恢复为 `noop + skipped_noop`，`run_id=2860`（`ASTS 重大异动心跳监控`）则正常触发并送达
+      - 这说明故障仍未收敛到单一模板，而是在价格阈值 heartbeat、单标的事件监控与复杂 watchlist 模板之间持续漂移
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 09:00:12.852` 的 `小米30港元破位预警` 记录 `parse_kind=JsonUnknownStatus`；`raw_preview` 明确写出“当前价格 32 港元高于 30 港元，条件未满足，应返回 noop”，最终却只收口成 `<think>...</think>\n\n{}`
+      - `2026-04-19 09:00:16.865` 的 `RKLB异动监控` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 先完整列出“没有重大并购/火箭进展/订单异常”等判断，随后被升级为 `parse failure escalated`
+      - 同窗被记为 `noop` 的 `Monitor_Watchlist_11`、`TEM大事件心跳监控`、`ORCL 大事件监控`、`全天原油价格3小时播报` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头；其中 `全天原油价格3小时播报` 已从此前常见的 `JsonUnknownStatus` 漂到 `PlainTextSuppressed`
+    - 这组 `08:30 -> 09:00` 样本说明：缺陷仍是生产活跃问题，而且“恢复”为 `noop` 的任务依旧依赖污染输出尾部侥幸提取状态，协议本身没有恢复稳定
+  - 2026-04-19 08:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 07:30 -> 08:00` 继续出现“上一轮部分恢复、下一轮又漂移失败”的抖动态：
+      - `run_id=2816`（`全天原油价格3小时播报`）与 `run_id=2817`（`小米30港元破位预警`）在 `2026-04-19T07:30:10+08:00` 左右仍落成 `execution_failed + skipped_error`
+      - 到 `08:00` 窗口，失败对象又切换为 `run_id=2835`（`Monitor_Watchlist_11`），`executed_at=2026-04-19T08:00:29.449648+08:00`，再次落成 `execution_failed + skipped_error`
+      - 同一 `08:00` 批次里，`run_id=2826`（`全天原油价格3小时播报`）、`2827`（`小米30港元破位预警`）、`2828`（`小米破位预警`）、`2829`（`TEM破位预警`）、`2830`（`RKLB异动监控`）、`2831`（`CAI破位预警`）、`2832`（`ASTS 重大异动心跳监控`）、`2833`（`TEM大事件心跳监控`）、`2834`（`ORCL 大事件监控`）都恢复为 `noop + skipped_noop`
+      - 这说明故障并未停留在 `07:30` 失败的 `原油/小米30港元` 模板，而是在下一轮再次漂移回复杂 watchlist 模板
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 07:30` 窗口里，`全天原油价格3小时播报` 与 `小米30港元破位预警` 的 `detail_json.parse_kind` 都是 `JsonUnknownStatus`，`raw_preview` 先完整写出“当前时间不满足播报条件”或“32 港元仍高于 30 港元触发线”，最终却只收口成 `<think>...</think>\n\n{}`
+      - `2026-04-19 08:00:29.449648+08:00` 的 `run_id=2835`（`Monitor_Watchlist_11`）再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 先逐项列出 `HIMS / MU / RKLB / LMND ...` 的阈值比较，再被升级为 `parse failure escalated`
+      - 同窗恢复成功的 `全天原油价格3小时播报`、`小米30港元破位预警`、`小米破位预警`、`TEM破位预警`、`RKLB异动监控`、`CAI破位预警`、`ASTS 重大异动心跳监控`、`TEM大事件心跳监控`、`ORCL 大事件监控` 仍统一满足 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头，说明“恢复”为 `JsonNoop` 的任务依然依赖受污染输出尾部侥幸提取状态，而不是协议已经恢复
+    - 这组 `07:30 -> 08:00` 最新窗口说明：缺陷仍在生产链路活跃漂移，且影响对象会在时间条件类 heartbeat、单标的阈值任务与复杂 watchlist/事件监控之间轮换
+  - 2026-04-19 07:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 06:30 -> 07:00` 再次出现“上一轮部分恢复、下一轮又漂移失败”的抖动态：
+      - `run_id=2800`（`小米破位预警`）与 `run_id=2799`（`CAI破位预警`）在 `2026-04-19T06:30:11+08:00` 左右仍落成 `execution_failed + skipped_error`
+      - 到 `07:00` 窗口，失败对象又切换为 `run_id=2812`（`RKLB异动监控`）与 `run_id=2813`（`Monitor_Watchlist_11`），分别在 `2026-04-19T07:00:20+08:00`、`2026-04-19T07:00:21+08:00` 落成 `execution_failed + skipped_error`
+      - 同一 `07:00` 批次里，`run_id=2806`（`全天原油价格3小时播报`）、`2808`（`CAI破位预警`）、`2809`（`TEM破位预警`）、`2810`（`ASTS 重大异动心跳监控`）、`2811`（`ORCL 大事件监控`）、`2814`（`小米破位预警`）、`2815`（`TEM大事件心跳监控`）都恢复为 `noop + skipped_noop`
+      - 这说明故障并未停留在 `06:30` 失败的 `小米/CAI`，而是在下一轮再次漂移回 `RKLB/Watchlist` 模板
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 07:00:20.947` 记录 `job=RKLB异动监控`、`parse_kind=JsonUnknownStatus`，`raw_preview` 先输出 Rocket Lab 新闻与价格判断，再被升级为 `parse failure escalated`
+      - `2026-04-19 07:00:21.588` 记录 `job=Monitor_Watchlist_11`、`parse_kind=JsonUnknownStatus`，`raw_preview` 先逐项枚举 `HIMS / MU / RKLB / LMND ...` 的阈值比较，随后失败收口
+      - 同窗恢复成功的 `全天原油价格3小时播报`、`TEM破位预警`、`CAI破位预警`、`ORCL 大事件监控`、`TEM大事件心跳监控` 依旧统一满足 `starts_with_json=false`，`raw_preview` 仍以 `<think>` 开头，说明“恢复”为 `JsonNoop` 的任务依然依赖受污染输出尾部侥幸提取状态，而不是协议已经恢复
+    - 这组 `06:30 -> 07:00` 最新窗口说明：缺陷仍在生产链路活跃漂移，且影响对象会在单标的阈值任务与复杂 watchlist/事件监控之间轮换
+  - 2026-04-19 06:01 最近一小时最新样本：
+    - `cron_job_runs` 在 `2026-04-19 05:30 -> 06:00` 连续两个窗口继续出现“上一轮恢复、下一轮又漂移失败”的抖动态：
+      - `run_id=2781`（`RKLB异动监控`）在 `2026-04-19T05:30:18+08:00` 落成 `execution_failed + skipped_error`
+      - `run_id=2783`（`ORCL 大事件监控`）在 `2026-04-19T05:30:20+08:00` 同轮落成 `execution_failed + skipped_error`
+      - 到 `06:00` 窗口，失败对象又切换为 `run_id=2790`（`RKLB异动监控`）与 `run_id=2792`（`Monitor_Watchlist_11`），分别在 `2026-04-19T06:00:21+08:00`、`2026-04-19T06:00:24+08:00` 落成 `execution_failed + skipped_error`
+      - 同一 `06:00` 批次里，`run_id=2795`（`TEM大事件心跳监控`）恢复为 `noop + skipped_noop`，`run_id=2794`（`全天原油价格3小时播报`）恢复为 `completed + sent`；说明故障仍在同批 heartbeat 模板间漂移，而不是集中在单一任务
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 06:00:21.479` 记录 `job=RKLB异动监控`、`parse_kind=JsonUnknownStatus`，`raw_preview` 先输出行情、新闻和并购判断，再被升级为 `parse failure escalated`
+      - `2026-04-19 06:00:24.974` 记录 `job=Monitor_Watchlist_11`、`parse_kind=JsonUnknownStatus`，`raw_preview` 先逐项枚举 `HIMS / MU / RKLB / LMND ...` 的阈值比较，随后失败收口
+      - 同窗恢复为 `JsonNoop` 的 `TEM大事件心跳监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控` 也仍满足 `starts_with_json=false`，`raw_preview` 均以 `<think>` 开头，说明“成功”依旧建立在受污染输出尾部侥幸提取 JSON，而不是协议恢复
+    - 这组 `05:30 -> 06:00` 最新窗口说明：故障仍在生产链路活跃。上一轮失败的 `ORCL 大事件监控` 到下一轮恢复，但 `Monitor_Watchlist_11` 与 `RKLB异动监控` 又重新跌回 `JsonUnknownStatus`；heartbeat 公共输出契约仍未收口
+  - 2026-04-19 05:01 最近一小时最新样本：
+    - `2026-04-19T04:30:09.833273+08:00`，`run_id=2758`（`小米破位预警`）先落成 `execution_failed + skipped_error`
+    - 仅过约 30 分钟，到 `2026-04-19T05:00:19.791623+08:00` 与 `2026-04-19T05:00:23.302673+08:00`，故障又漂移到 `run_id=2772`（`Monitor_Watchlist_11`）与 `run_id=2773`（`TEM大事件心跳监控`），两条都再次落成 `execution_failed + skipped_error`
+    - 同一 `05:00` 窗口里，`run_id=2769`（`全天原油价格3小时播报`）、`2770`（`小米破位预警`）、`2771`（`ORCL 大事件监控`）又恢复为 `noop + skipped_noop`，但 `data/runtime/logs/web.log` 继续显示这些任务统一满足 `starts_with_json=false` 且 `raw_preview` 以 `<think>` 开头
+    - `Monitor_Watchlist_11` 这轮仍是典型的复杂 watchlist 漂移样本：
+      - `data/runtime/logs/web.log` 在 `2026-04-19 05:00:19.790` 记录 `job=Monitor_Watchlist_11`、`parse_kind=JsonUnknownStatus`
+      - `raw_preview` 先逐项列出 `HIMS / MU / RKLB / LMND / BE ...` 的价格与阈值比较，再因未知状态被升级为 `parse failure escalated`
+    - `TEM大事件心跳监控` 则说明故障并未收敛到 watchlist 单模板：
+      - `data/runtime/logs/web.log` 在 `2026-04-19 05:00:23.301` 记录 `job=TEM大事件心跳监控`、`parse_kind=JsonUnknownStatus`
+      - `raw_preview` 已完成涨跌幅、AACR 事件与新闻判断，却仍停留在 `<think> + 自由文本`，没有稳定收口到合法状态 JSON
+    - 同窗 `run_id=2775`（`RKLB异动监控`）又恢复为 `completed + sent`，成功投递一条并购提醒；说明当前线上仍是“同批 heartbeat 有的送达、有的失败、有的侥幸 noop”的抖动态，而不是某个固定任务彻底坏死
+    - 这组 `04:30 -> 05:00` 样本说明：缺陷仍在最新窗口活跃漂移。上一轮失败的 `小米破位预警` 到 `05:00` 可以自行恢复，但 `Monitor_Watchlist_11` 与 `TEM大事件心跳监控` 又接棒回落；公共 heartbeat 输出契约仍然依赖从 `<think> + 自由文本 + 尾部 JSON` 中勉强提取状态，尚未收口
+  - 2026-04-19 04:01 最近一小时最新样本：
+    - `2026-04-19T03:33:06.316292+08:00`，`run_id=2736`（`全天原油价格3小时播报`）先落成 `execution_failed + skipped_error`
+    - 仅过约 27 分钟，到 `2026-04-19T04:00:20.141360+08:00`，故障又漂移到 `run_id=2752`（`Monitor_Watchlist_11`），再次落成 `execution_failed + skipped_error`
+    - 同一 `04:00` 窗口里，`run_id=2747`（`全天原油价格3小时播报`）虽恢复为 `noop + skipped_noop`，但这次只是侥幸从长段自由文本后提取到了 `noop`，并非上游协议恢复：
+      - `data/runtime/logs/web.log` 在 `2026-04-19 04:00:11.060` 记录 `job=全天原油价格3小时播报`、`parse_kind=JsonNoop`、`starts_with_json=false`
+      - 同一行 `raw_preview` 先输出一整段时间规则推理与“应该输出 {\"status\":\"noop\"} 或 {}”的自我说明，最后才在尾部勉强收口
+    - `Monitor_Watchlist_11` 在这轮再次证明复杂 watchlist 模板仍会直接跌回未知状态：
+      - `data/runtime/logs/web.log` 在 `2026-04-19 04:00:20.140` 记录 `job=Monitor_Watchlist_11`、`parse_kind=JsonUnknownStatus`
+      - `raw_preview` 先逐项列出 `HIMS / MU / RKLB / LMND ...` 的价格与阈值判断，再因未知状态被升级为 `parse failure escalated`
+    - 同窗 `run_id=2751`（`ASTS 重大异动心跳监控`）、`2753`（`TEM大事件心跳监控`）、`2754`（`RKLB异动监控`）、`2755`（`ORCL 大事件监控`）都恢复为 `noop + skipped_noop`，但 `web.log` 仍显示这些任务统一满足 `starts_with_json=false` 且 `raw_preview` 以 `<think>` 开头
+    - 这组 `03:33 -> 04:00` 样本说明：故障没有收敛，仍在不同 heartbeat 模板间持续漂移；即便某些任务短暂恢复为 `JsonNoop`，也依旧建立在受污染的 `<think> + 自由文本 + 尾部 JSON` 脆弱协议之上
+  - 2026-04-19 03:02 最近一小时最新样本：
+    - `2026-04-19T02:31:06-02:31:22+08:00` 同一批 heartbeat 在上一轮几乎全部恢复为合法状态：
+      - `run_id=2717`（`全天原油价格3小时播报`）恢复为 `noop + skipped_noop`
+      - `run_id=2718`（`小米30港元破位预警`）恢复为 `noop + skipped_noop`
+      - `run_id=2719`（`TEM破位预警`）恢复为 `noop + skipped_noop`
+      - `run_id=2720`（`Monitor_Watchlist_11`）恢复为 `noop + skipped_noop`
+      - `run_id=2721`（`RKLB异动监控`）恢复为 `noop + skipped_noop`
+      - `run_id=2722`（`ORCL 大事件监控`）恢复为 `noop + skipped_noop`
+      - `run_id=2723`（`TEM大事件心跳监控`）恢复为 `noop + skipped_noop`
+      - `run_id=2724`（`ASTS 重大异动心跳监控`）恢复为 `noop + skipped_noop`
+    - 仅过 30 分钟，到 `2026-04-19T03:01:07.444812+08:00` 与 `2026-04-19T03:01:16.549426+08:00`，故障又漂移到另一组 heartbeat：
+      - `run_id=2727`（`小米30港元破位预警`）重新落成 `execution_failed + skipped_error`
+      - `run_id=2733`（`RKLB异动监控`）同轮再次落成 `execution_failed + skipped_error`
+      - 两条失败样本的 `error_message` 都是 `heartbeat 输出包含未知状态，任务已标记失败`
+    - 同一 `03:01` 窗口里，其它任务又继续“侥幸恢复”：
+      - `run_id=2731`（`TEM大事件心跳监控`）仍为 `noop + skipped_noop`
+      - `run_id=2732`（`ORCL 大事件监控`）仍为 `noop + skipped_noop`
+      - `run_id=2734`（`Monitor_Watchlist_11`）仍为 `noop + skipped_noop`
+      - `run_id=2735`（`ASTS 重大异动心跳监控`）则恢复为 `completed + sent`，成功投递了 BlueBird 7 发射提醒
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 03:01:07.444` `job=小米30港元破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“32 > 30，条件未满足，所以应该返回 noop”，但最终只返回 `<think>...</think>\n\n{}`
+      - `2026-04-19 03:01:16.548` `job=RKLB异动监控` 记录 `parse_kind=JsonUnknownStatus`，正文已完成行情、并购和新闻判断，却仍没收口到合法状态 JSON
+      - 同窗 `2026-04-19 03:01:13.570` `job=TEM大事件心跳监控`、`03:01:14.083` `job=ORCL 大事件监控`、`03:01:16.724` `job=Monitor_Watchlist_11` 都仍是 `parse_kind=JsonNoop`，但 `raw_preview` 继续以 `<think>` 开头
+      - `2026-04-19 03:01:21.530` `job=ASTS 重大异动心跳监控` 成功送达一次 `parse_kind=JsonTriggered`
+    - 这组 `02:31 -> 03:01` 样本说明：缺陷仍是活跃抖动态。上一轮全部恢复合法状态的同一批任务，下一轮又在 `小米30港元破位预警` 与 `RKLB异动监控` 上重新跌回 `JsonUnknownStatus`；故障没有收敛到固定任务，而是在不同 heartbeat 模板间持续漂移
+  - 2026-04-19 02:01 最近一小时最新样本：
+    - `2026-04-19T01:31:05-01:31:31+08:00` 同一批 heartbeat 在上一轮大多恢复为合法状态：
+      - `run_id=2698`（`ORCL 大事件监控`）恢复为 `noop + skipped_noop`
+      - `run_id=2702`（`Monitor_Watchlist_11`）恢复为 `noop + skipped_noop`
+      - `run_id=2703`（`TEM大事件心跳监控`）恢复为 `noop + skipped_noop`
+      - `run_id=2704`（`ASTS 重大异动心跳监控`）甚至恢复为 `completed + sent`，成功投递了 BlueBird 7 发射提醒
+    - 仅过 30 分钟，到 `2026-04-19T02:01:16.332730+08:00` 至 `2026-04-19T02:01:16.521718+08:00`，故障再次漂移并回落为失败：
+      - `run_id=2711`（`TEM大事件心跳监控`）落成 `execution_failed + skipped_error`
+      - `run_id=2712`（`Monitor_Watchlist_11`）落成 `execution_failed + skipped_error`
+      - `run_id=2713`（`ORCL 大事件监控`）落成 `execution_failed + skipped_error`
+      - 三条失败样本的 `error_message` 都是 `heartbeat 输出包含未知状态，任务已标记失败`
+    - 同一 `02:01` 窗口里，`run_id=2714`（`ASTS 重大异动心跳监控`）又恢复为 `noop + skipped_noop`，`run_id=2715`（`小米破位预警`）也恢复为 `noop + skipped_noop`
+    - 这组 `01:31 -> 02:01` 样本说明：故障并非固定绑定在单个 heartbeat 任务，而是在同一套模板间持续漂移；上一轮刚成功送达或成功 noop 的任务，下一轮仍会重新跌回 `JsonUnknownStatus`
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 01:31:07.201` `job=ORCL 大事件监控` 还是 `parse_kind=JsonNoop`，但 `raw_preview` 仍以 `<think>` 开头，说明成功依赖尾部 `{\"status\":\"noop\"}` 被侥幸提取
+      - `2026-04-19 01:31:15.122` `job=Monitor_Watchlist_11` 同样是 `parse_kind=JsonNoop`，`raw_preview` 继续暴露 `<think>` 和逐项股票判断
+      - `2026-04-19 01:31:17.183` `job=TEM大事件心跳监控` 也是 `parse_kind=JsonNoop`，`starts_with_json=false`
+      - `2026-04-19 01:31:16.408` `job=ASTS 重大异动心跳监控` 成功送达一次 `parse_kind=JsonTriggered`
+      - 但 30 分钟后的 `2026-04-19 02:01` 窗口，同组任务又重新落回 `parse_kind=JsonUnknownStatus` / `execution_failed + skipped_error`
+  - 2026-04-19 01:01 最近一小时最新样本：
+    - `2026-04-19T00:31:13.042683+08:00`，`run_id=2681`（`ORCL 大事件监控`）先落成 `execution_failed + skipped_error`
+    - 仅过 30 分钟，到 `2026-04-19T01:01:07-01:01:16+08:00`，故障又漂移到 `run_id=2688`（`小米30港元破位预警`）与 `run_id=2690`（`ASTS 重大异动心跳监控`），两条都再次落成 `execution_failed + skipped_error`
+    - 三条失败样本的 `error_message` 都是 `heartbeat 输出包含未知状态，任务已标记失败`
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-19 01:01:07.871` `job=小米30港元破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“条件未满足，需要输出 noop”，但最终只返回 `<think>...</think>\n\n{}`
+      - `2026-04-19 01:01:16.354` `job=ASTS 重大异动心跳监控` 记录 `parse_kind=JsonUnknownStatus`，正文已完成涨跌幅与事件判断，却仍没收口到合法状态 JSON
+      - `2026-04-19 01:01:26.722` 同窗 `job=ORCL 大事件监控` 又恢复为 `parse_kind=JsonNoop`，但 `raw_preview` 仍以 `<think>` 开头，说明这不是协议已恢复，而是再次侥幸从尾部提取到了 `{\"status\":\"noop\"}`
+    - 这组 `00:31 -> 01:01` 样本说明：故障继续在不同 heartbeat 模板间漂移；同一小时内既出现 `execution_failed`，又出现“带 `<think>` 污染但勉强解析成功”的伪恢复，协议脆弱性仍未收口
+  - 2026-04-19 00:01 最近一小时最新样本：
+    - `2026-04-18T23:31:13-23:31:25+08:00` 同一批 heartbeat 中，`run_id=2657`（`小米破位预警`）、`run_id=2659`（`ORCL 大事件监控`）、`run_id=2662`（`TEM大事件心跳监控`）再次落成 `execution_failed + skipped_error`
+    - 三条失败样本的 `error_message` 都是 `heartbeat 输出包含未知状态，任务已标记失败`
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-18 23:31:13.532` `job=小米破位预警` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 明确写出“当前价格 32 港元并没有跌破 30 港元，所以条件未满足。我需要返回 noop 状态”，但最终只返回 `<think>...</think>\n\n{}`
+      - `2026-04-18 23:31:17.146` `job=ORCL 大事件监控` 记录 `parse_kind=JsonUnknownStatus`，正文已完成行情与新闻判断，却仍没收口到合法状态 JSON
+      - `2026-04-18 23:31:25.886` `job=TEM大事件心跳监控` 记录 `parse_kind=JsonUnknownStatus`，正文已明确枚举 `Gilead Sciences`、`Predicta Biosciences` 等事件判断，但最终仍因未知状态整轮跳过
+    - 仅过 30 分钟，到 `2026-04-19T00:01:08-00:01:22+08:00`，同批任务又全部恢复为 `noop + skipped_noop`：
+      - `run_id=2666`（`小米破位预警`）、`2668`（`TEM大事件心跳监控`）、`2671`（`ORCL 大事件监控`）均恢复为 `noop + skipped_noop`
+      - 同轮 `run_id=2667`（`RKLB异动监控`）、`2670`（`Monitor_Watchlist_11`）也都恢复为 `noop + skipped_noop`
+      - 但 `web.log` 仍显示这些任务的 `raw_preview` 继续以 `<think>` 开头、`starts_with_json=false`；恢复只是再次侥幸从尾部提取到了 `{\"status\":\"noop\"}`，并非上游协议已恢复
+    - 这组 `23:31 -> 00:01` 样本说明：缺陷仍是活跃抖动态。失败任务已从上一轮的 `RKLB` 漂移到 `小米/ORCL/TEM`，随后又在下一轮自行恢复，公共 heartbeat 结构化输出契约仍未收口
+  - 2026-04-18 23:01 最近一小时最新样本：
+    - `run_id=2634`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T23:01:20.362+08:00`，再次落成 `execution_failed + skipped_error`
+    - 同窗 `TEM破位预警`、`CAI破位预警`、`小米破位预警` 等任务虽被记为 `noop + skipped_noop`，但运行日志仍显示 `starts_with_json=false` 且原始输出以 `<think>` 开头，说明上游结构化输出契约并未恢复
+    - `RKLB` 这轮 `raw_preview` 仍先写出 `4月16日完成收购 Mynaric`、`4月17日 CEO 谈论 SpaceX IPO` 等业务判断，再因为未知状态整轮跳过；对用户而言，这仍是“已做出判断但没能稳定收口到合法 heartbeat 状态”
+  - 2026-04-18 21:31-22:01 最近一小时新增样本：
+    - `run_id=2621`，`job_id=j_39a96b7a`（`ORCL 大事件监控`），`executed_at=2026-04-18T21:31:22.039+08:00`，落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2619`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T21:31:17.808+08:00`，继续落成 `execution_failed + skipped_error`
+    - `run_id=2624`，`job_id=j_27495ea4`（`TEM破位预警`），`executed_at=2026-04-18T22:01:07.218+08:00`，新回落成 `execution_failed + skipped_error`
+    - `run_id=2630`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T22:01:21.635+08:00`，同窗也落成 `execution_failed + skipped_error`
+    - 同一 `22:01` 窗口里，`ASTS 重大异动心跳监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控` 与 `TEM大事件心跳监控` 又恢复为 `noop + skipped_noop`，说明故障继续在不同 heartbeat 模板之间漂移，而不是稳定固定在单条任务
+    - `run_id=2624.detail_json.raw_preview` 已明确写出“当前价远高于触发价，因此条件未满足，应返回 noop”，但最终只返回 `<think>...</think>\n\n{}`
+    - `run_id=2630.detail_json.raw_preview` 则在正文中明确提到 `4/16 完成 Mynaric 收购（这是重大并购/基本面消息！）`，却仍没有稳定收口到合法状态 JSON，导致本应评估是否触发的监控被整轮跳过
+    - 这组 `21:31 -> 22:01` 样本说明：最新小时窗里故障仍在活跃扩散，受影响任务从 `Monitor_Watchlist_11` 漂移到 `ORCL / TEM / RKLB`，同时又伴随部分任务自行恢复，公共 heartbeat 输出契约仍处于抖动态
+  - 2026-04-18 20:01-21:01 最近一小时新增样本：
+    - `run_id=2604`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T21:01:10.496685+08:00`，落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2606`，`job_id=j_fc7749ca`（`ASTS 重大异动心跳监控`），`executed_at=2026-04-18T21:01:16.178310+08:00`，同轮也落成 `execution_failed + skipped_error`
+    - `run_id=2609`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T21:01:29.205224+08:00`，连续第四轮落成 `execution_failed + skipped_error`
+    - 同一 `21:01` 窗口里，`ORCL 大事件监控`、`RKLB异动监控`、`小米破位预警`、`TEM破位预警`、`CAI破位预警` 仍是 `noop + skipped_noop`，但 `detail_json.starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头；这说明“侥幸解析成功”的任务仍未恢复结构化输出契约
+    - `run_id=2604.detail_json.raw_preview` 已明确写出“当前价格高于30港元的触发线，所以条件未满足，应该返回noop”，但最终只返回 `<think>...</think>\n\n{}`
+    - `run_id=2606.detail_json.raw_preview` 明确写出 ASTS 当日跌幅仅 `-5.95%`、未触发 8% 阈值，但末尾同样没有稳定收口到合法状态 JSON
+    - `run_id=2609.detail_json.raw_preview` 则继续对 `HIMS/MU/RKLB/LMND/...` 全部逐项判断为未触发，却再次停在 `<think>` 自由文本
+    - 这组 `20:01 -> 21:01` 样本说明：故障已不再收敛成单条 `Monitor_Watchlist_11` watchlist 持续掉线，而是在最新一小时重新扩散到至少 3 条 heartbeat 模板；当前真实影响已从“单任务持续不可用”升级为“同窗多任务同时漏提醒”
+  - 2026-04-18 19:01-20:01 最近一小时新增样本：
+    - `run_id=2566`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T19:01:13.444291+08:00`，落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2578`，同一任务在 `2026-04-18T19:31:16.361760+08:00` 再次落成 `execution_failed + skipped_error`
+    - `run_id=2587`，同一任务在 `2026-04-18T20:01:15.294259+08:00` 第三次连续落成 `execution_failed + skipped_error`
+    - 同一时间窗里的其它 heartbeat 任务，包括 `TEM大事件心跳监控`、`RKLB异动监控`、`ORCL 大事件监控`、`ASTS 重大异动心跳监控`、`小米破位预警`、`CAI破位预警`、`TEM破位预警` 与 `全天原油价格3小时播报`，在 `19:01`、`19:31`、`20:01` 三个窗口大多恢复为 `noop + skipped_noop`
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-18 19:01:13.443` `job_id=j_ab7e8fb1` 记录 `parse_kind=JsonUnknownStatus`
+      - `2026-04-18 19:31:16.360` 同一任务再次记录 `parse failure escalated`
+      - `2026-04-18 20:01:15.293` 同一任务第三次记录 `parse failure escalated`
+      - 三轮 `raw_preview` 都以 `<think>` 开头，并逐项输出 `HIMS/MU/RKLB/LMND/...` 当前价格与触发价对比，但末尾没有稳定收口到合法状态 JSON
+    - 这组 `19:01 -> 20:01` 样本说明：最近一小时没有出现新的独立根因，但故障形态已经从“多任务漂移”进一步收敛成 `Monitor_Watchlist_11` 单条 watchlist 模板连续三轮掉线。对用户而言，这意味着这条监控链路不再只是偶发抖动，而是已进入持续不可用状态
+  - 2026-04-18 17:00-18:01 最近一小时新增样本：
+    - `run_id=2526`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T17:00:15.245235+08:00`，先落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2537`，同一任务在 `2026-04-18T17:30:19.665402+08:00` 再次回落成 `execution_failed + skipped_error`，说明当前并非“失败一轮后稳定恢复”，而是在相邻半小时窗口持续抖动
+    - `run_id=2528`，`job_id=j_fc7749ca`（`ASTS 重大异动心跳监控`），`executed_at=2026-04-18T17:00:19.487727+08:00`，本轮仍为 `execution_failed + skipped_error`，但 `run_id=2538` 在 `17:30:20.962900+08:00` 又恢复为 `noop + skipped_noop`
+    - `run_id=2527`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T17:00:17.641043+08:00`，上一轮暂时恢复为 `noop + skipped_noop`
+    - `run_id=2549`，同一任务在 `2026-04-18T18:01:36.354676+08:00` 新回落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2550`，`job_id=j_39a96b7a`（`ORCL 大事件监控`），`executed_at=2026-04-18T18:01:44.648774+08:00`，本轮恢复为 `completed + sent + delivered=1`，说明问题继续表现为“不同 heartbeat 模板轮流掉线”，而不是整批任务同时失效
+    - 对应 `data/runtime/logs/web.log`：
+      - `2026-04-18 17:00:15.244` `job_id=j_ab7e8fb1` 记录 `parse failure escalated`
+      - `2026-04-18 17:00:19.486` `job_id=j_fc7749ca` 记录 `parse failure escalated`
+      - `2026-04-18 17:30:19.664` `job_id=j_ab7e8fb1` 再次记录 `parse failure escalated`
+      - `2026-04-18 18:01:36.353` `job_id=j_671d3cd3` 新增 `parse failure escalated`
+    - 这组 `17:00 -> 18:01` 样本说明：最近一小时没有出现新的独立根因，但公共 heartbeat 输出契约仍在不同模板间漂移。`Monitor_Watchlist_11` 连续两轮失败，`ASTS` 短暂恢复，而 `小米破位预警` 又在 18:01 新回落成 `JsonUnknownStatus`，受影响任务仍在扩散
+  - 2026-04-18 16:30-17:00 最近一小时新增样本：
+    - `run_id=2517`，`job_id=j_39a96b7a`（`ORCL 大事件监控`），`executed_at=2026-04-18T16:30:18.322786+08:00`，先落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2529`，同一任务在 `2026-04-18T17:00:28.333331+08:00` 又恢复为 `noop + skipped_noop`，说明同一 heartbeat 模板仍会在相邻半小时窗口间自发抖动
+    - `run_id=2519`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T16:30:20.971271+08:00`，上一轮还是 `noop + skipped_noop`，但 `detail_json.raw_preview` 仍以 `<think>` 起头并逐项比较 11 只股票触发价，协议仍处于脆弱态
+    - `run_id=2526`，同一任务在 `2026-04-18T17:00:15.245235+08:00` 再次回落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+    - `run_id=2516`，`job_id=j_fc7749ca`（`ASTS 重大异动心跳监控`），`executed_at=2026-04-18T16:30:16.240430+08:00`，上一轮仍为 `noop + skipped_noop`
+    - `run_id=2528`，同一任务在 `2026-04-18T17:00:19.487727+08:00` 回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - 同窗 `run_id=2521-2525`、`2527`、`2529-2530` 虽都被记成 `noop + skipped_noop`，但 `detail_json.raw_preview` 仍统一以 `<think>` 起头，并在正文里显式写出“应该返回 `{\"status\":\"noop\"}` 或 `{}`”，说明解析器仍依赖从污染输出尾部侥幸提取合法状态
+    - 这组 `16:30 -> 17:00` 样本说明：最新一小时没有出现新的独立根因，但公共 heartbeat 输出契约仍在扩散到不同任务模板。`Monitor_Watchlist_11` 与 `ASTS 重大异动心跳监控` 在 17:00 窗口接力回落成 `JsonUnknownStatus`，`ORCL 大事件监控` 则继续表现为“上一轮失败、下一轮自恢复”的抖动态
+  - 2026-04-18 15:00-16:00 最近一小时新增样本：
+    - `run_id=2486`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T15:00:20.997410+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`；`raw_preview` 仍以 `<think>` 起头并逐项比对 11 只股票触发价，说明业务判断完成后仍未稳定收口到合法状态 JSON
+    - `run_id=2498`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T15:30:20.195708+08:00`，在 `15:00` 没有失败落账的前提下，30 分钟后又回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2499`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T15:30:26.905602+08:00`，同一任务在上一轮 `15:00` 失败后又恢复为 `noop + skipped_noop`，但 `raw_preview` 仍以 `<think>` 起头并夹带逐项判断，说明只是侥幸提取到尾部 `JsonNoop`
+    - `run_id=2503`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T16:00:11.664808+08:00`，再次落成 `execution_failed + skipped_error`；`raw_preview` 已明确写出“当前价格高于 30 港元，所以条件未满足，应只输出 `{\"status\":\"noop\"}` 或 `{}`”，但最终仍因为前置 `<think>` 污染被判为 `JsonUnknownStatus`
+    - `run_id=2508`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T16:00:23.067426+08:00`，又恢复为 `noop + skipped_noop`
+    - 这组 `15:00 -> 16:00` 样本说明：最近一小时没有出现真正的新根因，但已有 heartbeat 协议抖动仍在继续漂移。`Monitor_Watchlist_11` 在失败与恢复之间来回摆动，`RKLB异动监控` 与 `小米30港元破位预警` 则在不同半小时窗口接力回落成 `JsonUnknownStatus`，当前仍属于活跃影响中的公共链路缺陷
+  - 2026-04-18 14:30-15:00 最近一小时新增样本：
+    - `run_id=2472`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T14:30:12.419524+08:00`，在 `14:00` 还是 `noop + skipped_noop` 的前提下，再次回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2475`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T14:30:20.429569+08:00`，继续落成 `execution_failed + skipped_error`
+    - `run_id=2478`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T14:30:32.327653+08:00`，在 `14:00` 已失败的前提下再次保持 `JsonUnknownStatus + execution_failed`
+    - `run_id=2483`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T15:00:13.618413+08:00`，30 分钟后又恢复为 `noop + skipped_noop`
+    - `run_id=2486`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T15:00:20.997410+08:00`，同一任务在没有配置变化的情况下继续保持 `JsonUnknownStatus + execution_failed`
+    - `run_id=2489`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T15:00:24.790905+08:00`，又恢复为 `noop + skipped_noop`
+    - 对应 `data/runtime/logs/web.log` 在 `2026-04-18 14:30:12.418`、`14:30:20.428`、`14:30:32.326`、`15:00:20.995` 连续记录 `parse failure escalated`；但同一 `15:00` 窗口里 `小米30港元破位预警` 与 `RKLB异动监控` 又分别恢复为 `JsonNoop`
+    - 这组 `14:30 -> 15:00` 样本说明：问题仍是活跃抖动态，而不是稳定坏态。`Monitor_Watchlist_11` 已连续两轮保持失败，`小米30港元破位预警` 与 `RKLB异动监控` 则继续在相邻半小时窗口内自行失败再恢复
+  - 2026-04-18 13:30-14:00 最近一小时新增样本：
+    - `run_id=2456`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T13:30:17.416410+08:00`，落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2457`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T13:30:17.454047+08:00`，这一轮短暂恢复为 `noop + skipped_noop`，但 `detail_json.raw_preview` 仍以 `<think>` 起头并逐项比较 11 只股票触发价，`starts_with_json=false`
+    - `run_id=2466`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T14:00:18.908903+08:00`，30 分钟后再次保持 `execution_failed + skipped_error`
+    - `run_id=2467`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T14:00:20.762428+08:00`，从上一轮 `13:30` 的 `JsonNoop` 又回落成 `JsonUnknownStatus + execution_failed`
+    - 对应 `data/runtime/logs/web.log` 在 `2026-04-18 13:30:17.415`、`14:00:18.907`、`14:00:20.761` 连续记录 `parse failure escalated`；同一窗口的 `13:30:06-14:00:30` 其它 heartbeat 即便被解析成 `JsonNoop`，也仍持续记录 `starts_with_json=false`
+    - 这组 `13:30 -> 14:00` 样本说明：缺陷并未收敛到单一坏任务。`RKLB异动监控` 连续两个窗口失败，`Monitor_Watchlist_11` 则继续在相邻轮次间来回抖动，活跃影响仍在持续
+  - 2026-04-18 12:31-13:00 最近一小时新增样本：
+    - `run_id=2436`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T12:31:12.984747+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2439`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T12:31:16.176111+08:00`，这一轮短暂恢复为 `noop + skipped_noop`，但 `detail_json.raw_preview` 仍以 `<think>` 起头并夹带 11 只股票逐项判断，`starts_with_json=false`
+    - `run_id=2446`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T13:00:21.651411+08:00`，30 分钟后再次保持 `execution_failed + skipped_error`
+    - `run_id=2447`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T13:00:21.701158+08:00`，从上一轮 `12:31` 的 `JsonNoop` 又回落成 `JsonUnknownStatus + execution_failed`
+    - 同一窗口里 `run_id=2431-2435`、`2440-2445`、`2448-2450` 虽分别被记为 `noop + skipped_noop`，但 `web.log` 在 `12:31:04-12:31:16` 与 `13:00:05-13:00:30` 仍持续记录 `starts_with_json=false`，说明最新一小时依旧依赖从 `<think>` 污染输出尾部侥幸提取状态
+    - 这组 `12:31 -> 13:00` 样本说明：故障并未收敛到“只有协议污染、不再漏提醒”；`Monitor_Watchlist_11` 与 `RKLB异动监控` 仍在相邻窗口之间来回摆动，活跃影响仍在持续
+  - 2026-04-18 10:31-11:01 最近一小时新增样本：
+    - `run_id=2394`（`小米破位预警`）、`2395`（`ASTS 重大异动心跳监控`）、`2396`（`ORCL 大事件监控`）、`2399`（`RKLB异动监控`）、`2404`（`小米破位预警`）、`2405`（`RKLB异动监控`）、`2406`（`ORCL 大事件监控`）、`2409`（`ASTS 重大异动心跳监控`）在 `10:31` 与 `11:01` 两个窗口都暂时恢复为 `noop + skipped_noop`
+    - 但对应 `data/runtime/logs/web.log` 在 `2026-04-18 10:31:22.681`（`Monitor_Watchlist_11`）、`10:31:26.888`（`TEM大事件心跳监控`）、`11:01:21.255`（`ORCL 大事件监控`）、`11:01:21.705`（`Monitor_Watchlist_11`）仍持续记录 `starts_with_json=false`，`raw_preview` 继续以 `<think>` 开头并夹带大段自由文本分析
+    - `run_id=2398`（`TEM大事件心跳监控`）虽然在 `2026-04-18T10:31:30.506141+08:00` 落成 `completed + sent + delivered=1`，但 `detail_json.scheduler.deliver_preview` 与 `response_preview` 都直接等于原始 JSON 对象字符串 `{\"trigger\": ...}`；直到 `run_id=2408`（`11:01:27`）才恢复为自然语言提醒
+    - 这说明最近一小时里“未知状态导致 skipped_error”的失败样本暂时没有继续扩大，但 heartbeat 输出协议仍处于脆弱状态：解析器仍需从 `<think>` 污染输出里侥幸提取状态，而且在已触发分支上已经开始外溢成原始 JSON 投递；该部分另见 [`scheduler_heartbeat_trigger_json_payload_leak.md`](./scheduler_heartbeat_trigger_json_payload_leak.md)
+  - 2026-04-18 09:31-10:01 最近一小时新增样本：
+    - `run_id=2383`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T10:01:10.413014+08:00`，在 `09:31` 还是 `noop + skipped_noop` 的前提下，30 分钟后再次回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2386`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T10:01:17.179309+08:00`，上一轮 `09:31` 还是 `JsonNoop`，本轮重新落成 `execution_failed + skipped_error`
+    - `run_id=2388`，`job_id=j_39a96b7a`（`ORCL 大事件监控`），`executed_at=2026-04-18T10:01:21.747894+08:00`，同轮继续落成 `execution_failed + skipped_error`
+    - 同一 `10:01` 窗口里，`run_id=2380`（`全天原油价格3小时播报`）、`2381`（`小米30港元破位预警`）、`2382`（`CAI破位预警`）、`2384`（`TEM破位预警`）、`2387`（`Monitor_Watchlist_11`）、`2389`（`TEM大事件心跳监控`）虽然被记成 `noop + skipped_noop`，但 `detail_json.raw_preview` 仍全部以 `<think>` 起头并夹带大段自由文本分析，不满足 heartbeat 仅返回单段 JSON 的协议要求
+    - `run_id=2383.detail_json.raw_preview` 已直接写出“数据获取失败，返回空结果。根据规则，如果我不确定是否满足条件，必须返回 noop”，但最终只返回 `<think>...</think>\n\n{}`；`run_id=2388.detail_json.raw_preview` 则完整输出了 ORCL 的行情与新闻分析，却仍未稳定收口到合法状态 JSON
+    - `data/runtime/logs/hone-feishu.release-restart.log` 在 `2026-04-18T01:31:13.733929Z`（`Monitor_Watchlist_11`）、`01:31:23.071534Z`（`ORCL 大事件监控`）记录 `parse failure escalated`，并在 `2026-04-18T02:01:19` 至 `02:01:23` 对应 `10:01` 窗口继续出现同根因失败；`data/sessions.sqlite3` 的最新 `cron_job_runs` 也同步显示 `09:31 -> 10:01` 出现“上一轮侥幸 noop、下一轮重新 execution_failed”的抖动
+    - 这组 `09:31 -> 10:01` 样本说明：缺陷在最近一小时仍处于活跃状态，且失败任务会在单标的阈值、事件监控和 watchlist 模板之间持续漂移；即便某些任务本轮被解析成 `JsonNoop`，其输出协议仍然是受污染状态，不能视为已恢复
+  - 2026-04-18 08:31-09:01 最近一小时新增样本：
+    - `run_id=2350`，`job_id=j_cec2900d`（`CAI破位预警`），`executed_at=2026-04-18T08:31:10.868035+08:00`，落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2353`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T08:31:14.536237+08:00`，同轮再次落成 `execution_failed + skipped_error`
+    - 同一 `08:31` 窗口中，`run_id=2349`（`ORCL 大事件监控`）、`2351`（`ASTS 重大异动心跳监控`）、`2352`（`TEM大事件心跳监控`）、`2354`（`小米破位预警`）、`2355`（`Monitor_Watchlist_11`）虽然分别被解析成 `JsonNoop`，但 `raw_preview` 仍全部以 `<think>` 起头并夹带自由文本分析，不符合 heartbeat 只返回单段 JSON 的协议要求
+    - `run_id=2361`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T09:01:12.234350+08:00`，在上一轮 `08:31` 还是 `noop + skipped_noop` 的前提下，30 分钟后又回落成 `execution_failed + skipped_error`
+    - `run_id=2362`，`job_id=j_1241aad0`（`RKLB异动监控`），`executed_at=2026-04-18T09:01:13.283499+08:00`，同轮再次落成 `execution_failed + skipped_error`
+    - `run_id=2364`，`job_id=j_39a96b7a`（`ORCL 大事件监控`），`executed_at=2026-04-18T09:01:16.622073+08:00`，从上一轮 `JsonNoop` 回落成 `JsonUnknownStatus + execution_failed`
+    - `run_id=2365`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T09:01:21.030417+08:00`，同轮继续落成 `execution_failed + skipped_error`
+    - 同一 `09:01` 窗口里，`run_id=2366`（`TEM大事件心跳监控`）与 `2367`（`ASTS 重大异动心跳监控`）又被解析成 `JsonTriggered + sent`，但 `raw_preview` 仍以 `<think>` 开头，说明当前并不是协议已恢复，而是解析器仍在从受污染输出里“侥幸提取”尾部 JSON
+    - `data/runtime/logs/web.log` 在 `2026-04-18 08:31:10.866`、`08:31:14.535`、`09:01:12.234`、`09:01:13.283`、`09:01:16.620`、`09:01:21.030` 连续记录 `parse failure escalated`；对应 `小米破位预警` 的 `raw_preview` 甚至已明确写出“条件未满足，按规则输出 noop”，但最终仍只返回 `<think>...</think>\n\n{}`
+    - 这组 `08:31 -> 09:01` 样本说明：缺陷在最近一小时并未收口，反而出现“上一轮部分模板侥幸为 `JsonNoop`、下一轮又有多个模板同步回落为 `JsonUnknownStatus`”的扩大化复现；真实影响已经覆盖 watchlist、单标的阈值和事件心跳同一批任务
+  - 2026-04-18 07:31-08:01 最近一小时新增样本：
+    - `run_id=2332`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T07:31:15.570333+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2337`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T08:01:09.453055+08:00`，在 `07:31` 仍短暂恢复为 `noop + skipped_noop` 的前提下，又回落成 `execution_failed + skipped_error`
+    - `run_id=2341`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T08:01:21.744947+08:00`，同轮再次落成 `execution_failed + skipped_error`，说明复杂 watchlist 模板没有随着 `07:31` 窗口结束而收口
+    - 同一 `08:01` 窗口里，`run_id=2338`（`RKLB异动监控`）、`2339`（`TEM大事件心跳监控`）、`2340`（`ORCL 大事件监控`）、`2342`（`ASTS 重大异动心跳监控`）都落成 `noop + skipped_noop`，但 `detail_json.parse_kind` 只是 `JsonNoop`，其 `raw_preview` 仍统一以 `<think>` 起头并夹带大段自由文本分析，不满足“只返回结构化状态 JSON”的协议要求
+    - `run_id=2342.detail_json.raw_preview` 直接输出了包含事件研判、发射日程和结论段落的长文本，`raw_chars=1462`、`starts_with_json=false`；这说明问题已不只是在少数老任务上“偶发 fail”，而是同一协议污染已经扩散到新增 ASTS/ORCL/TEM/RKLB heartbeat，只是某些模板本轮恰好还能从尾部提取出 `noop`
+    - `data/runtime/logs/web.log` 在 `2026-04-18 07:31:15.569`、`08:01:09.451`、`08:01:21.744` 同步记录 `parse failure escalated`；同时 `2026-04-18 08:01:36.692` 记录 `ASTS 重大异动心跳监控` 为 `parse_kind=JsonNoop` 但 `starts_with_json=false`、`raw_preview` 仍以 `<think>` 开头
+    - 这组 `07:31 -> 08:01` 样本说明：缺陷不仅继续造成真实 `execution_failed + skipped_error`，还在更广泛的 heartbeat 模板上以“协议污染但暂未失败”的形式存在，当前仍属于活跃缺陷而非仅需观察的质量瑕疵
+  - 2026-04-18 06:31-07:01 最近一小时新增样本：
+    - `run_id=2320`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T06:31:14.204675+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2321`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-18T07:01:05.148838+08:00`，从上一轮 `06:31` 的 `JsonUnknownStatus` 恢复为 `noop + skipped_noop`
+    - `run_id=2325`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T07:01:11.915159+08:00`，在 `06:31` 仍为 `noop + skipped_noop` 的前提下，同根因新一轮漂移到该任务，落成 `execution_failed + skipped_error`
+    - `run_id=2326`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T07:01:16.012476+08:00`，同轮又短暂恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+    - `run_id=2325.detail_json.raw_preview` 已明确写出“当前价 32 港元、未跌破 30 港元，因此条件未满足，我应该输出 noop”，但最终仍以 `<think> ... </think>\n\n{}` 收尾，被解析成 `JsonUnknownStatus`
+    - `data/runtime/logs/web.log` 在 `2026-04-18 07:01:11.913` 同步记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`；同一窗口的 `2026-04-18 07:01:16.011` 又记录 `Monitor_Watchlist_11` 回到 `JsonNoop`
+    - 这组 `06:31 -> 07:01` 样本说明：故障并未随着 `Monitor_Watchlist_11` 的暂时恢复而收口，而是继续以“同一根因在不同 heartbeat 模板之间漂移”的方式存在；当前受影响模板已从复杂 watchlist 扩散回单标的阈值任务
+  - 2026-04-18 05:31-06:01 最近一小时新增样本：
+    - `run_id=2303`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-18T05:31:05.052049+08:00`，在上一轮 `05:01` 还是 `noop + skipped_noop` 的前提下，本轮回落成 `execution_failed + skipped_error`
+    - `run_id=2308`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T05:31:16.105413+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2313`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T06:01:15.221950+08:00`，在没有配置变更的情况下再次落成 `execution_failed + skipped_error`，说明复杂 watchlist heartbeat 已连续两个窗口未恢复
+    - 同一 `06:01` 窗口里，`run_id=2314`（`全天原油价格3小时播报`）又恢复为 `completed + sent`，而 `run_id=2309/2310/2311/2312`（`CAI破位预警`、`TEM破位预警`、`小米30港元破位预警`、`小米破位预警`）保持 `noop + skipped_noop`
+    - `run_id=2303.detail_json.raw_preview` 明确写出“当前小时数是 05，即 5 点，不在播报时间列表中……应该返回 noop”，但最终仍以前置 `<think> ... </think>` 包裹自由文本而落成 `JsonUnknownStatus`
+    - `run_id=2308.detail_json.raw_preview` 与 `run_id=2313.detail_json.raw_preview` 已逐项判断 11 只股票均“NOT triggered”，却依旧因 `<think>` 前缀和自由文本分析未稳定收口到合法状态 JSON
+    - 这组 `05:31 -> 06:01` 样本说明：缺陷仍在不同 heartbeat 间漂移，但复杂 watchlist 模板已出现连续两轮失败；同根因也会短暂扩散到原本可正常播报的 `全天原油价格3小时播报`
+  - 2026-04-18 04:31-05:01 最近一小时新增样本：
+    - `run_id=2295`，`job_id=j_cec2900d`（`CAI破位预警`），`executed_at=2026-04-18T04:31:09.906213+08:00`，在同一批 heartbeat 其余任务仍为 `noop + skipped_noop` 时，再次回落成 `execution_failed + skipped_error`
+    - `run_id=2301`，`job_id=j_27495ea4`（`TEM破位预警`），`executed_at=2026-04-18T05:01:08.008941+08:00`，前一轮 `04:31` 还是 `JsonNoop`，30 分钟后又回落成 `JsonUnknownStatus + execution_failed`
+    - `run_id=2302`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T05:01:11.771618+08:00`，同一 `05:01` 窗口新增回落成 `execution_failed + skipped_error`
+    - 同窗口里 `run_id=2291/2292/2293/2294/2296/2297/2298/2299/2300`（`全天原油价格3小时播报`、`小米破位预警`、`TEM破位预警`、`小米30港元破位预警`、`Monitor_Watchlist_11`、`CAI破位预警`）又都短暂恢复或保持为 `noop + skipped_noop`
+    - `run_id=2295.detail_json.raw_preview` 明确写出“无法获取CAI的当前股价数据……我应该返回 noop”，但最终仍以前置 `<think> ... </think>\n\n{}` 形式落成 `JsonUnknownStatus`
+    - `run_id=2301.detail_json.raw_preview` 与 `run_id=2302.detail_json.raw_preview` 都已写明“条件未满足 / 无法确认，应返回 noop”，却仍因 `<think>` 前缀加 `{}` 或自由文本尾部收口失败而被升级为 `parse failure escalated`
+    - `data/runtime/logs/web.log` 在 `2026-04-18 04:31:09.905`、`05:01:08.007`、`05:01:11.770` 同步记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`
+    - 这组 `04:31 -> 05:01` 样本说明：缺陷仍不是固定卡死在单一 heartbeat，而是在不同任务间继续漂移；即便上一轮恢复为 `JsonNoop`，下一轮也会在无配置变更下再次回落
+  - 2026-04-18 03:31-04:01 最近一小时新增样本：
+    - `run_id=2284`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T03:31:14.272753+08:00`，再次回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2288`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T04:01:08.902119+08:00`，在前一轮 `03:31` 仍为 `noop + skipped_noop` 的前提下，30 分钟后又回落成 `execution_failed + skipped_error`
+    - 同一 `04:01` 窗口里，`run_id=2285/2286/2287/2289/2290`（`全天原油价格3小时播报`、`CAI破位预警`、`TEM破位预警`、`小米破位预警`、`Monitor_Watchlist_11`）都恢复或保持为 `noop + skipped_noop`
+    - 说明这条缺陷在最近一小时继续表现为“同一模板相邻轮次来回抖动，且故障任务在不同 heartbeat 间漂移”，并未稳定收敛到单一坏态
+    - `run_id=2288.detail_json.raw_preview` 明确写出“当前价格是32港元，高于30港元的触发条件。所以条件未满足，需要返回 noop。”，但最终仍以前置 `<think> ... </think>\n\n{}` 形式落成 `JsonUnknownStatus`
+    - `data/sessions.sqlite3` 证明 `03:31 -> 04:01` 相邻轮次间存在“先坏后好 / 先好后坏”的继续漂移
+  - 2026-04-18 02:31-03:01 最近一小时新增样本：
+    - `run_id=2272`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T02:31:17.468852+08:00`，已恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+    - `run_id=2276`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T03:01:09.494032+08:00`，在上一轮 `02:01` 还是 `execution_failed + skipped_error` 的前提下，30 分钟后又恢复为 `noop + skipped_noop`
+    - `run_id=2277`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T03:01:16.157186+08:00`，继续保持 `noop + skipped_noop`
+    - 同一 `03:01` 窗口里，`run_id=2273/2274/2275`（`CAI破位预警`、`小米30港元破位预警`、`TEM破位预警`）也都为 `JsonNoop`
+    - 这说明 `02:01` 命中的 `小米破位预警` 未形成稳定坏态，而是在无配置变更的情况下于下一轮自行恢复；缺陷仍表现为“同一模板上一轮失败、下一轮恢复”的协议抖动
+    - `data/runtime/logs/web.log` 在 `2026-04-18 03:01:09.492` 与 `03:01:16.156` 同步记录 `parse_kind=JsonNoop`，但 `raw_preview` 仍保留完整 `<think>` 前缀，说明当前恢复依旧依赖尾部 JSON 被解析器侥幸提取，而不是上游输出已经稳定符合契约
+  - 2026-04-18 01:31-02:01 最近一小时新增样本：
+    - `run_id=2260`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T01:31:14.156004+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2263`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T02:01:07.958018+08:00`，新一轮回落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - 同一 `02:01` 窗口里，`run_id=2261`（`全天原油价格3小时播报`）、`2264`（`小米30港元破位预警`）、`2265`（`TEM破位预警`）、`2266`（`Monitor_Watchlist_11`）都恢复为 `noop + skipped_noop`
+    - 说明该缺陷在最近一小时继续表现为“相邻轮次失败与恢复交替”，并且受影响任务又从 `Monitor_Watchlist_11` 漂移到了 `小米破位预警`
+    - `data/runtime/logs/web.log` 在 `2026-04-18 01:31:14.155` 与 `02:01:07.957` 同步记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`
+    - 两条 `raw_preview` 都已在自由文本里说明“条件未满足，应返回 noop / {}`”，但最终仍以 `<think> ... {}` 或 `<think> ...` 收尾，说明问题仍然不在业务判断，而在结构化状态收口
+  - 2026-04-18 00:31-01:01 最近一小时新增样本：
+    - `run_id=2244`，`job_id=j_27495ea4`（`TEM破位预警`），`executed_at=2026-04-18T00:31:08.681668+08:00`，新增落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2245`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T00:31:09.227676+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2247`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T00:31:17.974926+08:00`，同轮继续落成 `execution_failed + skipped_error`
+    - `run_id=2249`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-18T01:01:05.162836+08:00`，30 分钟后又回落到 `execution_failed + skipped_error`
+    - `run_id=2251`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-18T01:01:07.696600+08:00`，再次回落到 `execution_failed + skipped_error`
+    - `run_id=2254`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T01:01:17.846635+08:00`，同轮继续回落到 `execution_failed + skipped_error`
+    - 最近 6 小时内至少已有 4 条 heartbeat 模板命中同根因：`Monitor_Watchlist_11`（6 次）、`小米30港元破位预警`（2 次）、`全天原油价格3小时播报`（2 次）、`TEM破位预警`（1 次）
+    - `data/runtime/logs/web.log` 在 `2026-04-18 00:31:08.680`、`00:31:09.226`、`00:31:17.972`、`01:01:05.161`、`01:01:07.695`、`01:01:17.845` 连续记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`
+    - 对应 `raw_preview` 都已在自由文本里明确写出“条件未满足，应返回 noop / {}`”，但最终仍以 `<think> ... {}` 或未闭合的自由文本收尾，说明本轮不是业务判断错误，而是结构化状态收口再次批量失稳
+  - 最近一小时最新复现：
+    - `run_id=2238`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T00:01:20.478083+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - 同一任务前两轮 `run_id=2226`（`23:01:15`）与 `run_id=2232`（`23:31:29`）都短暂恢复为 `noop + skipped_noop`，但 `00:01` 又再次跌回失败，说明当前并不是单向收敛，而是同一模板在相邻轮次间继续抖动
+    - `run_id=2238.detail_json.raw_preview` 已完成 11 只股票“当前价 vs 触发价”的逐项判断，但最终仍以前置 `<think>` 文本结尾，没有合法状态 JSON
+    - `2026-04-18 00:01:20.477` `data/runtime/logs/hone-feishu.release-restart.log` 同步记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`
+  - 最近一小时最新复现：
+    - `run_id=2209`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-17T22:01:04.770417+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=2213`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-17T22:01:13.478225+08:00`，同轮新增 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+    - 两条 `raw_preview` 都明确说明“当前条件未满足，应返回 noop / {}`”，但最终仍以前置 `<think>` + `{}` 破坏结构化状态
+    - `run_id=2214`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T22:01:21.080342+08:00`，同轮又恢复成 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+    - 说明最新小时窗里故障继续跨 heartbeat 模板漂移，而不是只固定在 `Monitor_Watchlist_11`
+    - `2026-04-17 20:31:16.629` `data/runtime/logs/hone-feishu.release-restart.log` 记录 `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）`parse_kind=JsonUnknownStatus`
+    - 同轮 `raw_preview` 仍是 `<think>` 包裹的 11 只股票“当前价格 vs 触发价”逐项判断，但末尾没有合法状态 JSON
+    - `2026-04-17 20:31:16.628` 日志紧接着记录 `parse failure escalated`
+    - `cron_job_runs.run_id=2191` 同轮落成 `execution_failed + skipped_error`
+    - 但 `2026-04-17 21:01:18.329` 同一任务又恢复为 `parse_kind=JsonNoop`，`cron_job_runs.run_id=2196` 落成 `noop + skipped_noop`，说明该缺陷仍是“相邻轮次失败与恢复交替”的活跃抖动
+  - 最近一小时同一任务持续异常：
+    - `run_id=1889`，`job_id=j_ab7e8fb1`，`job_name=Monitor_Watchlist_11`，`executed_at=2026-04-16T14:00:27.633510+08:00`，`execution_status=execution_failed`，`message_send_status=skipped_error`，`delivered=0`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=1865`，`job_id=j_c1c1be63`，`job_name=存储板块加仓信号监控`，`executed_at=2026-04-16T11:00:31.512294+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`，`delivered=0`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `2026-04-16T11:30:28.836+08:00`，`job_id=j_ab7e8fb1`，`job_name=Monitor_Watchlist_11`，运行日志再次记录 `parse_kind=JsonUnknownStatus`，且同轮仍被记为“心跳任务未命中，本轮不发送”
+    - `run_id=1860`，`job_id=j_ab7e8fb1`，`job_name=Monitor_Watchlist_11`，`executed_at=2026-04-16T10:30:32.268455+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`，`delivered=0`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=1855`，`job_id=j_ab7e8fb1`，`job_name=Monitor_Watchlist_11`，`executed_at=2026-04-16T10:00:32.184986+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`，`delivered=0`，`detail_json.parse_kind=JsonUnknownStatus`
+    - `run_id=1849`，`job_id=j_ab7e8fb1`，`job_name=Monitor_Watchlist_11`，`executed_at=2026-04-16T09:30:22.379738+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`，`delivered=0`，`detail_json.parse_kind=JsonUnknownStatus`
+    - 上一轮最近一小时巡检中的同一任务也持续异常：`run_id=1830 (01:31, JsonUnknownStatus)`、`1826 (01:01, JsonNoop)`、`1822 (00:30, JsonNoop)`
+    - 往前回溯同一任务仍可见连续多次 `JsonUnknownStatus`：`run_id=1813 (23:00)`、`1806 (22:00)`、`1791 (21:00)`、`1787 (20:31)`、`1781 (20:01)`
+  - 最近一小时运行日志：`data/runtime/logs/web.log`
+    - `2026-04-17 10:30:12.674` `job_id=j_38745baf`（`全天原油价格3小时播报`）再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 明确说明“当前小时数是 10，不在触发列表中，应返回 noop”，但最终仍因 `<think> ... {}` 退化为失败
+    - `2026-04-17 10:30:27.849` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次记录 `parse_kind=JsonUnknownStatus`
+    - `2026-04-17 11:00:11.697` `job_id=j_38745baf` 已恢复为 `parse_kind=JsonNoop`
+    - `2026-04-17 11:00:18.351` `job_id=j_654aef9b`（`小米30港元破位预警`）已恢复为 `parse_kind=JsonNoop`
+    - `2026-04-17 11:00:33.875` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）同样恢复为 `parse_kind=JsonNoop`
+    - `2026-04-17 11:30:31.702` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次记录 `parse_kind=JsonUnknownStatus`，并升级为 `parse failure escalated`
+    - `2026-04-17 12:00:23.431` `job_id=j_38745baf`（`全天原油价格3小时播报`）恢复为 `parse_kind=JsonTriggered`，且本轮成功送达
+    - `2026-04-17 12:00:27.289` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）又恢复为 `parse_kind=JsonNoop`
+    - `2026-04-17 13:00:23.454` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次记录 `parse_kind=JsonUnknownStatus`，并升级为 `parse failure escalated`
+    - `2026-04-17 14:00:08.542` `job_id=j_38745baf`（`全天原油价格3小时播报`）保持 `parse_kind=JsonNoop`
+    - `2026-04-17 14:00:11.194` `job_id=j_654aef9b`（`小米30港元破位预警`）保持 `parse_kind=JsonNoop`
+    - `2026-04-17 14:00:23.742` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次记录 `parse_kind=JsonUnknownStatus`，并升级为 `parse failure escalated`
+    - `2026-04-16 14:00:27.632` `job_id=j_ab7e8fb1` `parse_kind=JsonUnknownStatus`
+    - `2026-04-16 14:00:27.632` 同轮 `raw_preview` 仍直接输出 11 只股票的“当前价格 vs 触发价”分析，但末尾没有合法状态 JSON
+    - `2026-04-16 14:00:27.632` 同轮已不再打印“心跳任务未命中，本轮不发送”，而是升级为 `parse failure escalated`
+    - `2026-04-16 10:30:32.267` `job_id=j_ab7e8fb1` `parse_kind=JsonUnknownStatus`
+    - `2026-04-16 11:00:31.512` `job_id=j_c1c1be63` `parse_kind=JsonUnknownStatus`
+    - `2026-04-16 11:30:28.836` `job_id=j_ab7e8fb1` 再次出现 `parse_kind=JsonUnknownStatus`，随后仍打印 `心跳任务未命中，本轮不发送`
+    - `2026-04-16 10:00:32.184` `job_id=j_ab7e8fb1` `parse_kind=JsonUnknownStatus`
+    - `2026-04-16 10:00:32.184` 同轮 `raw_preview` 直接列出 11 只股票的“当前价格 vs 触发价”，但仍未返回合法状态 JSON
+    - `2026-04-16 09:30:22.379` 同一任务上一轮仍为 `parse_kind=JsonUnknownStatus`
+    - `2026-04-16 01:31:19.950` 与 `01:01:16.495` 说明上一轮巡检窗口里也一直在 `JsonUnknownStatus / JsonNoop` 之间漂移
+  - 最近半小时新增样本：
+      - `2026-04-16 16:31:18.288` `job_id=j_ab7e8fb1` 再次记录 `parse_kind=JsonUnknownStatus`，并升级为 `execution_failed + skipped_error`
+      - `2026-04-16 17:01:30.375` 同一任务又恢复为 `JsonNoop + skipped_noop`
+      - `2026-04-16 17:01:47.317` `job_id=j_977ac60c`（`AAOI_动态监控`）也新增 `parse_kind=JsonUnknownStatus + execution_failed`
+      - `2026-04-16 17:31:16.099` `job_id=j_654aef9b`（`小米30港元破位预警`）新增 `parse_kind=JsonUnknownStatus + execution_failed`
+      - `2026-04-16 17:31:28.801` `job_id=j_ab7e8fb1` 再次记录 `parse_kind=JsonUnknownStatus + execution_failed`
+      - `2026-04-16 17:31:42.919` `job_id=j_c1c1be63`（`存储板块加仓信号监控`）同样新增 `parse_kind=JsonUnknownStatus + execution_failed`
+      - `2026-04-16 18:01:42.443` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）恢复为 `JsonNoop + skipped_noop`
+      - `2026-04-16 18:01:48.288` `job_id=j_977ac60c`（`AAOI_动态监控`）仍落成 `JsonUnknownStatus + execution_failed`
+      - `2026-04-16 19:01:18.801` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次回落为 `JsonUnknownStatus + parse failure escalated`
+      - 同一轮日志仍同时打印 `心跳任务未命中，本轮不发送`，说明失败升级与用户侧/渠道侧文案仍未完全对齐
+      - `2026-04-16 19:31:08.188` `job_id=j_654aef9b`（`小米30港元破位预警`）最新再次落成 `JsonUnknownStatus + execution_failed`
+      - 同一时间 `raw_preview` 已明确给出“当前小米价格 32.06 港元，高于 30 港元，应该返回 noop”，但最终仍只输出 `<think> ... {}`，没有稳定收口到合法状态
+      - `2026-04-16 19:31:08.188` 同轮仍紧接着打印 `心跳任务未命中，本轮不发送`，说明渠道日志口径仍把失败描述成 noop
+      - `2026-04-16 20:01:10.971` 同一任务又恢复为 `noop + skipped_noop`，说明该任务也进入了“上一轮未知状态、下一轮又恢复”的抖动形态
+      - `2026-04-16 20:31:20.588` `job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`）再次落成 `JsonUnknownStatus + execution_failed`
+      - `2026-04-16 20:32:14.171` `job_id=j_c1c1be63`（`存储板块加仓信号监控`）同轮也新增 `JsonUnknownStatus + execution_failed`
+  - 最近一小时新增样本：
+      - `run_id=2009`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-16T22:01:21.215496+08:00`，再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `run_id=2013`，同一任务在 `2026-04-16T22:31:18.346190+08:00` 再次复现 `JsonUnknownStatus + execution_failed`
+      - `2026-04-16 22:01:21.213` 与 `22:31:18.344` 的 `web.log` 都继续记录 `parse_kind=JsonUnknownStatus`
+      - `run_id=2017`，同一任务在 `2026-04-16T23:01:19.570052+08:00` 又短暂回到 `noop + skipped_noop`
+      - 这说明“未知状态已升级为失败”仍在生效，但输出协议本身依旧在相邻轮次间抖动，没有稳定收口
+  - 2026-04-16 23:31 至 2026-04-17 00:01 最近一小时新增样本：
+      - `run_id=2022`，`job_id=j_c1c1be63`（`存储板块加仓信号监控`），`executed_at=2026-04-16T23:31:58.742906+08:00`，落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - 同轮 `2026-04-16 23:31:58.741` `web.log` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确给出 Rubin / HBM4 信号分析，但末尾仍未收口到合法状态 JSON
+      - `run_id=2024`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T00:01:12.430772+08:00`，再次落成 `execution_failed + skipped_error`
+      - `2026-04-17 00:01:12.429` 的 `raw_preview` 明确写出“当前价格高于30港元，所以应返回 `{\\\"status\\\":\\\"noop\\\"}` 或 `{}`”，但最终仍以前置 `<think>` 文本破坏协议，继续进入 `JsonUnknownStatus`
+      - `run_id=2025`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T00:01:19.320420+08:00`，紧接着再次落成 `execution_failed + skipped_error`
+      - `2026-04-17 00:01:19.319` 的 `raw_preview` 已完成 11 只股票价格与触发线的逐项判断，但仍未输出可解析状态，说明该任务并没有随 `23:01` 的短暂恢复而真正收口
+      - 这三个样本串起来说明：`JsonUnknownStatus` 仍在不同 heartbeat 模板间轮流冒出，当前不是单任务 prompt 偶发，而是公共输出契约在最近一小时继续抖动
+  - 2026-04-17 00:31 最近一小时新增样本：
+      - `run_id=2032`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T00:31:06.520202+08:00`，已恢复为 `noop + skipped_noop`
+      - `2026-04-17 00:31:06.519` `web.log` 记录 `parse_kind=JsonNoop`，`raw_preview` 末尾已能稳定收口到 `{\"status\":\"noop\"}`
+      - `run_id=2033`，`job_id=j_c1c1be63`（`存储板块加仓信号监控`），`executed_at=2026-04-17T00:31:11.351156+08:00`，同样恢复为 `noop + skipped_noop`
+      - `2026-04-17 00:31:11.350` 的 `raw_preview` 虽仍包含 `<think>`，但解析器已成功识别为 `JsonNoop`
+      - `run_id=2034`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T00:31:18.580235+08:00`，仍落成 `execution_failed + skipped_error`
+      - `2026-04-17 00:31:18.578` 的 `raw_preview` 已改成英文逐项对比 11 只股票价格，但依旧没有稳定收口到合法状态 JSON，说明当前活跃问题已收敛到 `Monitor_Watchlist_11` 这条 watchlist 模板，而不是整批 heartbeat 全面失效
+      - 同一时间日志仍打印 `心跳任务未命中，本轮不发送`，说明即使数据库已按失败落账，渠道/日志口径仍把 `execution_failed` 描述成 noop
+  - 2026-04-17 01:01-02:01 最近一小时新增样本：
+      - `run_id=2037`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T01:01:19.177592+08:00`，继续落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+      - `run_id=2041`，同一任务在 `2026-04-17T01:31:15.541580+08:00` 再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `2026-04-17 01:31:15.540` 的 `web.log` 再次记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 仍是 11 只股票的逐项价格对比，说明模型已完成业务判断但最终仍未稳定收口到合法状态 JSON
+      - `run_id=2045`，同一任务在 `2026-04-17T02:01:19.629659+08:00` 又恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `2026-04-17 02:01:19.628` 的 `web.log` 显示同一模板在下一轮已恢复为 `JsonNoop`，说明故障没有退出，而是继续在相邻轮次间抖动
+  - 2026-04-17 02:31-03:01 最近一小时新增样本：
+      - `run_id=2049`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T02:31:15.266594+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+      - `2026-04-17 02:31:15.265` 的 `web.log` 继续记录 `parse failure escalated`，`raw_preview` 仍是 11 只股票逐项对比后的自然语言说明，没有稳定收口到合法状态 JSON
+      - `run_id=2051`，同一任务在 `2026-04-17T03:01:02.601028+08:00` 又退化为 `noop + skipped_noop`，但这次 `detail_json.parse_kind=PlainTextSuppressed`
+      - `2026-04-17 03:01:02.600` 的 `web.log` 显示原始输出只剩 `<think> ... []`，被解析器压制成空结果后仍走“心跳任务未命中，本轮不发送”，说明问题已不止是 `JsonUnknownStatus`，而是 heartbeat 结构化收口整体不稳定
+  - 2026-04-17 04:00-05:00 最近一小时新增样本：
+      - `run_id=2061`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T04:00:21.992777+08:00`，短暂恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `run_id=2066`，同一任务在 `2026-04-17T04:30:18.229691+08:00` 再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `2026-04-17 04:30:18.229` 的 `raw_preview` 仍是 11 只股票逐项价格对比，但末尾没有稳定收口到合法状态对象，说明业务判断完成后仍会在最终协议封装阶段掉线
+      - `run_id=2071`，同一任务在 `2026-04-17T05:00:32.936407+08:00` 又恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `2026-04-17 05:00:32.934` 的 `web.log` 明确记录 `parse_kind=JsonNoop`，但 `raw_preview` 依旧以 `<think>` 开头，说明当前恢复并不是清除了思维文本，而是解析器这轮恰好还能从尾部状态 JSON 中提取 noop
+      - 同一小时另外三条 heartbeat：`run_id=2069`（`全天原油价格3小时播报`）、`2070`（`小米30港元破位预警`）、`2072`（`存储板块加仓信号监控`）都为 `JsonNoop + skipped_noop`，进一步说明最新活跃抖动仍集中在 `Monitor_Watchlist_11` 这条 watchlist 模板
+  - 2026-04-17 05:00-06:00 最近一小时新增样本：
+      - `run_id=2074`（`全天原油价格3小时播报`）、`2075`（`小米30港元破位预警`）、`2076`（`Monitor_Watchlist_11`）、`2077`（`存储板块加仓信号监控`）在 `05:30` 这一轮分别落成 `JsonNoop / JsonNoop / JsonNoop / JsonTriggered`，其中 `Monitor_Watchlist_11` 未再复现 `JsonUnknownStatus`
+      - `2026-04-17 05:30:18.637` 的 `web.log` 记录 `job_id=j_ab7e8fb1` `parse_kind=JsonNoop`，`raw_preview` 仍以 `<think>` 开头，但尾部状态 JSON 已可被解析器提取
+      - `run_id=2078`（`小米30港元破位预警`）、`2079`（`Monitor_Watchlist_11`）、`2080`（`存储板块加仓信号监控`）、`2081`（`全天原油价格3小时播报`）在 `06:00` 新一轮分别落成 `JsonNoop / JsonNoop / JsonNoop / JsonTriggered`
+      - `2026-04-17 06:00:23.597` 与 `06:00:27.702` 的 `web.log` 分别记录 `Monitor_Watchlist_11` 与 `存储板块加仓信号监控` 均为 `parse_kind=JsonNoop`，说明最新一小时窗口里 heartbeat 输出协议未再回落到 `JsonUnknownStatus`
+      - 这轮证据表明：问题仍未达到可关闭标准，因为 `<think>` 前缀和结构化收口耦合仍在；但最新三轮（`05:00`、`05:30`、`06:00`）都未再复现未知状态，当前表现已从“每小时抖动”收敛为“需继续观察是否真正稳定”
+  - 2026-04-17 06:00-07:00 最近一小时新增样本：
+
+## 最新复核（2026-04-18 19:01 CST）
+
+- 最近一小时新增失败样本仍然明确存在，并且继续命中相同根因：
+  - `run_id=2549`，`job_id=j_671d3cd3`（`小米破位预警`），`executed_at=2026-04-18T18:01:36.354676+08:00`，落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+  - `run_id=2566`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-18T19:01:13.444291+08:00`，再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+- 最近两小时内受影响任务没有收敛到单一模板，`ORCL 大事件监控`（`run_id=2517`，`16:30`）与 `RKLB异动监控`（`run_id=2498`，`15:30`）也都出现了同类 `JsonUnknownStatus` 失败，说明这仍是公共 heartbeat 输出契约问题。
+- 对应 `data/runtime/logs/web.log`：
+  - `2026-04-18 18:01:36.353` `job_id=j_671d3cd3` 再次记录 `parse_kind=JsonUnknownStatus`
+  - `2026-04-18 19:01:13.443` `job_id=j_ab7e8fb1` 再次记录 `parse_kind=JsonUnknownStatus`，并继续升级为 `parse failure escalated`
+  - 同一轮随后仍打印 `心跳任务未命中，本轮不发送`，说明数据库已按失败落账，但调度/渠道日志口径仍把失败叙述成普通 noop
+- 结论：本单仍保持 `New`，且当前活跃影响面已经覆盖 `Monitor_Watchlist_11`、`小米破位预警`、`ASTS 重大异动心跳监控`、`ORCL 大事件监控`、`RKLB异动监控`，需要继续按公共链路缺陷处理。
+      - `run_id=2082`（`全天原油价格3小时播报`）、`2083`（`小米30港元破位预警`）、`2084`（`Monitor_Watchlist_11`）、`2085`（`存储板块加仓信号监控`）在 `06:30` 这一轮分别落成 `JsonNoop / JsonNoop / JsonNoop / JsonNoop`
+      - `run_id=2086`（`全天原油价格3小时播报`）、`2087`（`小米30港元破位预警`）、`2088`（`Monitor_Watchlist_11`）在 `07:00` 新一轮继续分别落成 `JsonNoop / JsonNoop / JsonNoop`
+      - `2026-04-17 07:00:24.629` 的 `web.log` 记录 `job_id=j_ab7e8fb1` `parse_kind=JsonNoop`，`raw_preview` 仍以 `<think>` 开头并夹带 11 只股票逐项判断，说明这轮只是尾部状态 JSON 被成功提取，并非输出已经完全干净收口
+      - `run_id=2089`（`存储板块加仓信号监控`）在 `2026-04-17T07:01:38.693782+08:00` 已成功 `completed + sent`，说明当前小时窗里其他 heartbeat 模板也维持可交付状态
+      - 这轮新增样本把“未复现窗口”从三轮扩大到五轮（`05:00`、`05:30`、`06:00`、`06:30`、`07:00`）；但由于 `Monitor_Watchlist_11` 的原始输出仍保留 `<think>` 前缀，当前更准确的状态仍是“连续观察中”，而不是可以关闭
+  - 2026-04-17 07:00-08:00 最近一小时新增样本：
+      - `run_id=2090`（`全天原油价格3小时播报`）、`2091`（`小米30港元破位预警`）、`2092`（`Monitor_Watchlist_11`）在 `07:30` 这一轮都保持 `JsonNoop + skipped_noop`
+      - 但 `run_id=2093`，`job_id=j_c1c1be63`（`存储板块加仓信号监控`），`executed_at=2026-04-17T07:30:28.259074+08:00`，再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+      - 同轮 `detail_json.raw_preview` 已完整列出 SK 海力士价格、52 周高点、50 日均线与回撤分析，但末尾仍未稳定收口到合法状态 JSON，说明故障并未消失，而是从 `Monitor_Watchlist_11` 短暂漂移到另一条 heartbeat 模板
+      - 到 `08:00` 新一轮，`run_id=2094`（原油）、`2095`（小米）、`2096`（`Monitor_Watchlist_11`）、`2097`（`存储板块加仓信号监控`）又全部恢复为 `JsonNoop + skipped_noop`
+      - `2026-04-17 08:00:23.742` 的 `Monitor_Watchlist_11` 与 `2026-04-17 08:00:25.612` 的 `存储板块加仓信号监控` 原始输出仍都带 `<think>` 前缀，说明 08:00 的恢复依旧依赖尾部 JSON 被成功提取，而不是输出已经稳定清洁
+      - 这轮新增样本把问题重新拉回“跨模板抖动”状态：`05:00-07:00` 的稳定窗口虽然存在，但 `07:30` 仍有真实失败样本，因此本缺陷不能按“连续观察中接近稳定”继续乐观表述
+  - 2026-04-17 08:30-09:00 最近一小时新增样本：
+      - `run_id=2105`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T08:30:19.793826+08:00`，短暂恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - 但 `run_id=2114`，同一任务在 `2026-04-17T09:00:23.219789+08:00` 再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `run_id=2114.detail_json.raw_preview` 再次以 `<think>` 开头，继续列出 11 只股票的当前价与触发价对比，但末尾仍未稳定收口到合法状态 JSON，说明 `08:30` 的恢复只是相邻轮次中的短暂回弹
+      - `data/runtime/logs/web.log` 在 `2026-04-17 09:00:23.218` 同步记录 `parse_kind=JsonUnknownStatus` 与 `parse failure escalated`，随后仍打印 `心跳任务未命中，本轮不发送`
+      - 这组新增样本说明缺陷已经从“07:30 另一模板失败、08:00 恢复”继续演化为“08:30 同任务恢复、09:00 又失败”的相邻轮次抖动，当前仍无法认为协议已收敛
+  - 2026-04-17 09:30-10:00 最近一小时新增样本：
+      - `run_id=2119`，`job_id=j_38745baf`，`job_name=全天原油价格3小时播报`，`executed_at=2026-04-17T09:30:05.996221+08:00`，落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `2026-04-17 09:30:05.994` 的 `web.log` 记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已明确写出“当前分钟数 30 不小于 30，所以条件不满足，应该返回 noop”，但最终仍以前置 `<think>` + `{}` 破坏结构化状态
+      - `run_id=2121`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T09:30:27.802565+08:00`，同轮再次落成 `execution_failed + skipped_error`
+      - `2026-04-17 09:30:27.801` 的 `web.log` 同样记录 `parse_kind=JsonUnknownStatus`，`raw_preview` 已完成 11 只股票“当前价格 vs 触发价”的逐项判断，却仍未稳定收口到合法状态 JSON
+      - `run_id=2125`，同一 `Monitor_Watchlist_11` 在 `2026-04-17T10:00:30.741970+08:00` 又恢复为 `noop + skipped_noop`
+      - 这组 `09:30 -> 10:00` 样本说明：故障并未收敛到单一 watchlist 模板，而是在不同 heartbeat 模板间重新扩散；同时同一任务仍会在下一轮无配置变更的情况下自行恢复，表现出持续的协议抖动
+  - 2026-04-17 13:30-14:00 最近一小时新增样本：
+      - `run_id=2147`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T13:30:22.365584+08:00`，短暂恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `run_id=2148`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-17T14:00:08.543513+08:00`，保持 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `run_id=2149`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T14:00:11.195073+08:00`，保持 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `run_id=2150`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T14:00:23.743351+08:00`，再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `2026-04-17 14:00:23.742` 的 `web.log` 同轮记录 `parse_kind=JsonUnknownStatus`；`raw_preview` 已逐项列出 11 只股票“当前价 vs 触发价”且全部判定为未触发，但末尾仍未稳定收口到合法状态 JSON
+      - 这组 `13:30 -> 14:00` 样本说明：故障仍主要集中在复杂 watchlist heartbeat；即便同一任务在 `13:30` 短暂恢复，半小时后也会无配置变更地再次回落为 `JsonUnknownStatus + execution_failed`
+  - 2026-04-17 17:30-18:00 最近一小时新增样本：
+      - `run_id=2171`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T17:30:57.572904+08:00`，再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `run_id=2172`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T18:00:11.668026+08:00`，恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `2026-04-17 18:00:11.666` 的 `web.log` 显示该任务 `raw_preview` 仍以 `<think>` 开头，然后才收口到 `{\"status\":\"noop\"}`
+      - `run_id=2173`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T18:00:22.769992+08:00`，恢复为 `noop + skipped_noop`，`detail_json.parse_kind=JsonNoop`
+      - `2026-04-17 18:00:22.769` 的 `web.log` 显示同一 watchlist `raw_preview` 仍保留 `<think>` 包裹的逐项价格分析，只是解析器这轮成功从尾部提取了状态
+      - `run_id=2174`，`job_id=j_38745baf`（`全天原油价格3小时播报`），`executed_at=2026-04-17T18:00:36.286333+08:00`，恢复为 `completed + sent`，`detail_json.parse_kind=JsonTriggered`
+      - `2026-04-17 18:00:35.111` 的 `web.log` 同样显示 `raw_preview` 仍保留 `<think>` 前缀，说明当前只是解析器再次勉强提取成功，而非输出协议已经稳定
+  - 2026-04-17 18:30-19:00 最近一小时新增样本：
+      - `run_id=2176`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T18:30:07.684063+08:00`，再次落成 `execution_failed + skipped_error`，`error_message=heartbeat 输出包含未知状态，任务已标记失败`
+      - `run_id=2177`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T18:30:16.825539+08:00`，同轮再次落成 `execution_failed + skipped_error`，`detail_json.parse_kind=JsonUnknownStatus`
+      - `run_id=2179`，`job_id=j_654aef9b`（`小米30港元破位预警`），`executed_at=2026-04-17T19:00:08.668828+08:00`，30 分钟后自行恢复为 `noop + skipped_noop`
+      - `run_id=2180`，`job_id=j_ab7e8fb1`（`Monitor_Watchlist_11`），`executed_at=2026-04-17T19:00:23.750607+08:00`，却继续停留在 `execution_failed + skipped_error`
+      - `run_id=2176.detail_json.raw_preview` 直接写出“当前价格是 32 港元，高于 30 港元的触发线，所以条件未满足，应返回 noop 或 {}”，但最终仍以前置 `<think> ... {}` 落入 `JsonUnknownStatus`
+      - `run_id=2177` 与 `2180` 的 `raw_preview` 都是逐项比较 watchlist 价格的自由文本分析，末尾没有稳定收口到合法状态 JSON，说明 `Monitor_Watchlist_11` 在 18:30 失败后到 19:00 仍未恢复
+      - 同一窗口中 `run_id=2175`（`全天原油价格3小时播报`）与 `2178` 已保持 `noop + skipped_noop`，说明故障仍表现为“部分 heartbeat 恢复、部分模板继续漂移失败”的抖动态
+  - 对比同一小时其他 heartbeat 任务：
+    - `j_38745baf`（`全天原油价格3小时播报`）在 `run_id=1847`（`09:30:04`）也短暂出现 `JsonUnknownStatus`，`run_id=1853`（`10:00:10`）又恢复为 `JsonNoop`
+    - `j_654aef9b`（`小米30港元破位预警`）在 `10:00:10` 仍为 `JsonNoop -> noop / skipped_noop`
+    - `j_ab7e8fb1` 在 `run_id=1864`（`11:00:24`）短暂恢复为 `JsonNoop`，但同一窗口另一条 heartbeat `j_c1c1be63` 又落回 `JsonUnknownStatus`，说明缺陷并未整体收口，只是不同任务间漂移
+  - 24 小时聚合：
+    - `j_ab7e8fb1` 共运行 59 次，其中 29 次为 `JsonUnknownStatus`
+  - 生命周期聚合：
+    - `j_ab7e8fb1` 自 `2026-04-04T21:30:31.191391+08:00` 起累计运行 454 次，仅 3 次 `completed` / `delivered`
+
+## 端到端链路
+
+1. 用户创建 heartbeat / watchlist 监控任务，预期在满足条件时收到提醒，在不满足条件时收到可判定的 `noop`。
+2. 调度器按计划执行 heartbeat 任务，模型需要返回符合约定的结构化状态。
+3. `Monitor_Watchlist_11` 在过去多个巡检窗口里反复返回无法稳定收口的结果，数据库已先后记录 `parse_kind=JsonUnknownStatus`、`JsonNoop` 与 `PlainTextSuppressed`。
+4. 当前线上已经有一部分实例把未知状态升级为 `execution_failed + skipped_error`，但模型输出是否能被接受仍取决于尾部状态 JSON 是否恰好收口成功。
+5. 最新一小时仍在 `JsonNoop` 与 `JsonUnknownStatus` 之间来回抖动；用户侧一旦碰到回落轮次，监控结果仍会直接丢失。
+
+## 期望效果
+
+- heartbeat 任务应稳定返回可解析的结构化状态，至少能明确区分 `triggered`、`noop`、`error`。
+- 当模型输出不符合约定时，调度器不应静默吞掉，而应记录可追踪错误并进入可观测状态。
+- 对“监控提醒”类任务，解析失败至少应进入 `execution_failed` 或运维可见告警，而不是伪装成正常 `noop`。
+
+## 当前实现效果
+
+- 到 `2026-04-23 01:00-02:00` 最新窗口，`Monitor_Watchlist_11` 仍在 01:00 落成 `execution_failed + skipped_error + max_iterations_exceeded:6`，01:30 的小米/RKLB/Watchlist 与 02:00 的原油任务继续出现 `JsonEmptyStatus` 或 `starts_with_json=false`，说明上游状态契约仍没有恢复为纯 JSON。
+- 到 `2026-04-23 00:00` 最新窗口，`RKLB异动监控` 在 23:00 与 00:00 连续两轮落成 `JsonEmptyStatus + skipped_noop`，同批多任务仍为 `starts_with_json=false`，说明上游状态契约仍没有恢复为纯 JSON。
+- 到 `2026-04-22 22:00` 窗口，heartbeat 仍全部 `noop + skipped_noop`，`CAI破位预警` 与 `Monitor_Watchlist_11` 继续落成 `JsonEmptyStatus`，说明上游状态契约仍没有恢复为纯 JSON。
+- 这轮 `ASTS 重大异动心跳监控` 能识别 `21:01` 已提醒并跳过，说明重复提醒有局部缓解迹象；但当前“正常 noop”仍依赖 `<think>...尾部 JSON` 的解析器止血，不能据此关闭结构化状态缺陷。
+- 到 `2026-04-22 18:31 -> 19:01` 最新窗口，heartbeat 仍全部 `starts_with_json=false`，原油和小米任务继续出现 `JsonEmptyStatus + skipped_noop`，说明上游状态契约没有恢复为纯 JSON。
+- 这轮没有新增 `execution_failed`，因此不升级严重等级；但当前“正常 noop”仍依赖 `<think>...尾部 JSON` 的解析器止血，用户和运维无法把可靠未触发与解析侥幸通过稳定区分开。
+- 到 `2026-04-21 20:00` 最新窗口，`小米破位预警`、`Monitor_Watchlist_11`、`RKLB异动监控`、`ORCL 大事件监控` 四类 heartbeat 模板再次落成 `JsonUnknownStatus + execution_failed + skipped_error`，说明该缺陷仍在破位、watchlist 与事件监控模板之间漂移。
+- 到 `2026-04-21 15:30 -> 16:01` 最新窗口，`小米破位预警`、`Monitor_Watchlist_11`、`RKLB异动监控` 继续因 `JsonUnknownStatus` 落成 `execution_failed + skipped_error`，说明该缺陷仍在活跃漂移。
+- 到 `2026-04-21 15:00` 最新窗口，`小米破位预警`、`RKLB异动监控`、`Monitor_Watchlist_11` 再次因 `JsonUnknownStatus` 落成 `execution_failed + skipped_error`，说明该缺陷仍在活跃扩散，而不是 14:00 后自恢复。
+- 到 `2026-04-21 13:30 -> 14:00` 的最新窗口，这条缺陷仍在活跃：`小米30港元破位预警`、`CAI破位预警`、`Monitor_Watchlist_11` 分别在相邻两轮里落成 `JsonUnknownStatus`，且失败正文都已经完成“条件未满足，应 noop”的业务判断，只是没有稳定输出合法状态 JSON。
+- `2026-04-21 09:31` 与 `10:01` 的最新窗口说明，这条缺陷仍然活跃且继续漂移：上一轮失败对象是 `CAI破位预警`，下一轮又切到 `Monitor_Watchlist_11`。
+- 两条最新 `raw_preview` 都已经在正文里明确写出“条件未触发，应返回 noop/{}”，但因为前面混入 `<think>` 和解释性自由文本，最终仍被升级为 `JsonUnknownStatus`。
+- 同一 `10:01` 批次里，`TEM大事件心跳监控` 又暂时恢复成 `JsonNoop`，`ASTS 重大异动心跳监控` 甚至恢复到 `JsonTriggered`；这进一步证明根因仍是结构化输出契约脆弱，而不是某一个固定任务永久坏死。
+- 到 `2026-04-21 00:01 -> 01:01` 的最新窗口，这条缺陷仍然是活跃抖动态，而不是已经收敛或修复：`Monitor_Watchlist_11` 在 `00:01` 失败，`RKLB异动监控` 与 `小米破位预警` 在 `00:31` 再次失败，但到 `01:01` 同批任务又暂时恢复成 `noop + skipped_noop`。
+- 这种“下一轮自愈”并不表示问题关闭，因为 `sidecar.log` 显示 `01:01` 窗口里的 `noop` 任务依旧统一满足 `starts_with_json=false`，即输出仍是 `<think> ... {"status":"noop"}` 的污染文本，只是调度器本轮又侥幸解析成功。
+- 对用户侧而言，影响仍然是同一批 heartbeat 任务会在相邻轮次里在“静默跳过失败”和“看似正常 noop”之间来回摆动，无法建立稳定预期。
+- 到 `2026-04-20 13:30 -> 14:00` 的最近一小时最新窗口，`TEM大事件心跳监控` 又从上一轮 `JsonNoop` 回落成 `JsonUnknownStatus`，而同批 `Monitor_Watchlist_11`、`ORCL 大事件监控` 又恢复为 `noop`；说明故障仍在不同 heartbeat 模板之间持续漂移，而不是某一个固定任务永久损坏。
+- 到 `2026-04-20 12:30 -> 13:00` 的最新窗口，heartbeat 失败对象继续在 `RKLB异动监控`、`Monitor_Watchlist_11`、`ORCL 大事件监控` 之间漂移：`RKLB` 在 `12:30` 失败、`13:00` 又自恢复，但 `Monitor_Watchlist_11` 与 `ORCL` 同批重新跌回 `execution_failed + skipped_error`，说明公共结构化状态契约仍未收口。
+- 到 `2026-04-20 07:31 -> 08:01` 的最新窗口，heartbeat 仍在“整批暂时恢复为 `noop`”与“`ORCL / Monitor_Watchlist_11 / RKLB异动监控` 集体回落成 `unknown status`”之间来回摆动；同时其余 `noop` 任务依旧统一依赖 `<think>...JSON` 尾部提取，说明结构化状态契约到 `08:01` 仍未恢复。
+- 到 `2026-04-20 03:31 -> 04:01` 的最新窗口，这条缺陷继续证明 heartbeat 公共协议没有收口：
+  - `RKLB异动监控` 在 `03:31` 与 `04:01` 连续两轮都落成 `execution_failed + skipped_error`
+  - `小米破位预警` 在 `04:01` 又重新跌回 `JsonUnknownStatus`
+  - 同批被记成 `noop` 的 `TEM破位 / CAI / ORCL / 小米30港元 / Monitor_Watchlist_11 / TEM大事件` 仍统一依赖 `<think>...JSON` 尾部提取
+  - 说明系统依然处于“部分模板直接失败、其余模板伪恢复”的漂移态，而不是结构化状态契约真正恢复
+- 到 `2026-04-20 00:31 -> 01:01` 的最新窗口，`Monitor_Watchlist_11` 已不只是“偶发漂移失败”，而是在相邻两个半小时窗口连续落成 `execution_failed + skipped_error`。
+- 同两轮窗口里，其它任务虽然大多回到 `noop`，但日志仍统一以 `<think>` 开头、`starts_with_json=false`，说明这些 `noop` 依然只是从污染输出尾部侥幸提取状态，而不是结构化协议已恢复。
+- 到 `2026-04-18 05:31 -> 06:01` 的最新窗口，`Monitor_Watchlist_11` 已连续两个轮次落成 `JsonUnknownStatus + execution_failed`，而 `全天原油价格3小时播报` 又在 `05:31` 被同根因击中后，于 `06:01` 自行恢复为 `completed + sent`。
+- 这说明缺陷依旧不是“固定坏掉”或“已经修复”，而是同一轮次里不同 heartbeat 模板继续漂移，且复杂 watchlist 模板已出现短时连续失败。
+- 最新失败样本的 `raw_preview` 仍清楚表达“条件未满足，应返回 noop / {}”，但最终输出依旧带有 `<think>` 前缀和自由文本分析，说明问题继续停留在结构化状态收口不稳定，而不是业务判断错误。
+- 到 `2026-04-18 04:31 -> 05:01` 的最新窗口，`CAI破位预警` 在 `04:31` 再次回落成 `JsonUnknownStatus + execution_failed`，随后 `TEM破位预警` 与 `小米破位预警` 又在 `05:01` 接力失败；同批其它 heartbeat 任务却仍保持 `noop + skipped_noop`。
+- 这说明问题继续沿着不同 heartbeat 模板漂移，而不是稳定集中在某一条任务；上一轮恢复为 `JsonNoop` 的 `TEM破位预警` 仅过 30 分钟就再次跌回失败态。
+- 最新失败样本的 `raw_preview` 依旧已经写明“应返回 noop / {}”或“无法确认时必须返回 noop”，但最终仍因为 `<think>` 前缀和自由文本包裹而落成 `JsonUnknownStatus`；根因仍是结构化状态收口不稳定，而不是业务判断错误。
+- 到 `2026-04-18 03:31 -> 04:01` 的最新窗口，`Monitor_Watchlist_11` 已在 `03:31` 再次回落成 `JsonUnknownStatus + execution_failed`，而 `小米30港元破位预警` 又在 `04:01` 接力回落；同一窗口里的其它 heartbeat 任务却保持 `noop + skipped_noop`。
+- 这说明缺陷并未从“相邻轮次失败后恢复”收敛，反而继续呈现“不同任务轮流抖动”的活跃状态。
+- 最新失败样本的 `raw_preview` 已明确写出“条件未满足，需要返回 noop”，却仍因 `<think> ... {}` 协议形态被判成 `JsonUnknownStatus`；问题仍然是结构化状态收口不稳定，而不是业务判断本身错误。
+- 到 `2026-04-18 01:31 -> 02:01` 的最新窗口，上一轮“多模板同时失败”的形态又回到典型抖动：`Monitor_Watchlist_11` 在 `01:31` 继续 `JsonUnknownStatus + execution_failed`，`02:01` 同一任务恢复为 `JsonNoop + skipped_noop`，但 `小米破位预警` 又在同一个 `02:01` 窗口新落成 `JsonUnknownStatus + execution_failed`。
+- 这组新增样本说明当前风险仍是“公共 heartbeat 输出契约不稳定”，而不是某一条任务已永久坏掉或已稳定修复；最近一小时只看最终台账会误以为大部分任务恢复，但实际失败模板仍会在相邻轮次间漂移。
+- 到 `2026-04-18 00:31 -> 01:01` 的最新窗口，故障不再只停留在 `Monitor_Watchlist_11`：`TEM破位预警`、`小米30港元破位预警`、`全天原油价格3小时播报` 与 `Monitor_Watchlist_11` 四条 heartbeat 模板都在自由文本里写明“应返回 noop / {}`”后，仍统一回落为 `JsonUnknownStatus + execution_failed`。
+- 这组连续两轮的新样本说明，当前线上并不是“单一 watchlist 模板偶发抖动”，而是 heartbeat 输出协议又一次扩散到多条不同模板；最近一小时没有看到对应任务自然恢复为 `JsonNoop` 的回弹轮次，因此活跃风险较上一轮巡检更高。
+- `Monitor_Watchlist_11` 在 `2026-04-16 14:00:27` 再次落回 `JsonUnknownStatus`；与 `10:00`、`10:30`、`11:30` 一样，模型已经完成逐项价格判断，但末尾仍未收口成合法状态 JSON，说明问题仍在当前活跃时段持续出现。
+- `web.log` 在 `2026-04-16 10:00:32.184` 明确记录 `parse_kind=JsonUnknownStatus`；同一轮 `raw_preview` 已经枚举 11 只股票的实时价格和触发价，但因为没有落成合法状态 JSON，最终仍被当成 `noop / skipped_noop` 静默吞掉。
+- 到 `14:00` 这一轮，线上行为已从 `noop / skipped_noop` 变成 `execution_failed / skipped_error`，说明“不要静默吞掉未知状态”的修复开始在当前实例生效；但结构化收口本身仍未修好，所以该缺陷不能关闭。
+- 到 `16:31` 这一轮，`Monitor_Watchlist_11` 又一次落成 `JsonUnknownStatus + execution_failed`；到 `17:01` 它短暂恢复为 `JsonNoop + skipped_noop`，说明问题不是线性修复，而是在相邻轮次之间抖动。
+- `17:01:47` 的样本显示 `AAOI_动态监控` 也开始产出 `JsonUnknownStatus + execution_failed`；到 `17:31`，同类问题又继续扩散到 `小米30港元破位预警` 与 `存储板块加仓信号监控`。
+- 到 `18:01` 这一轮，同批 heartbeat 一度出现明显分化：`Monitor_Watchlist_11` 与 `小米30港元破位预警` 都恢复为 `JsonNoop + skipped_noop`，但 `AAOI_动态监控` 仍继续落成 `JsonUnknownStatus + execution_failed`。
+- 但 `19:01:18.801` 的最新样本显示 `Monitor_Watchlist_11` 又再次落回 `JsonUnknownStatus + parse failure escalated`，说明此前“已恢复”为短暂波动，而不是稳定收口。
+- 同一轮 `19:01` 里，`小米30港元破位预警`、`存储板块加仓信号监控`、`RKLB_动态监控` 已恢复为 `JsonNoop`，`TEM_动态监控` 与 `AAOI_动态监控` 甚至成功投递 `JsonTriggered`；这进一步说明缺陷不是整批任务同时失效，而是在不同任务上反复漂移。
+- 最新日志还显示 `AAOI_动态监控` 在 `parse failure escalated` 之后仍打印 `心跳任务未命中，本轮不发送`，说明“未知状态已升级为失败”和“渠道日志仍按 noop 口径描述”之间还存在观测口径不一致。
+- 到 `19:31` 这一轮，`小米30港元破位预警` 也新增 `JsonUnknownStatus + execution_failed`，且 `raw_preview` 已经明确写出“当前价格高于触发线，应返回 noop”，最后却只落成 `<think> ... {}`；说明问题并非监控任务自身判断错误，而是最终状态封装仍不稳定。
+- `20:01` 同一任务又立刻恢复为 `noop + skipped_noop`，进一步证明 `JsonUnknownStatus` 已在多个 heartbeat 任务上呈现“相邻轮次抖动”，而不是某一条任务永久损坏。
+- `20:31 -> 21:01` 的最新一对样本把这种抖动延续到了本轮巡检窗口：`Monitor_Watchlist_11` 先在 `20:31` 回落为 `JsonUnknownStatus + execution_failed`，30 分钟后又恢复为 `JsonNoop + skipped_noop`，中间没有任何任务配置变更。
+- `21:30 -> 22:00` 的最新窗口说明抖动还在继续：`RKLB异动监控 / Monitor_Watchlist_11` 刚在 `21:30` 一起跌回 `execution_failed + skipped_error`，`22:00` 又换成 `小米30港元破位预警` 接力失败，而 `Monitor_Watchlist_11` 仅短暂恢复为 `noop + skipped_noop`。
+- `2026-04-17 09:00:23` 的 `run_id=2114` 表明这种抖动在最新小时窗仍未结束：`Monitor_Watchlist_11` 刚在 `08:30` 恢复为 `JsonNoop`，半小时后又再次跌回 `JsonUnknownStatus + execution_failed`。
+- 到 `20:31` 这一轮，`Monitor_Watchlist_11` 再次落回 `JsonUnknownStatus + execution_failed`，`20:32` 的 `存储板块加仓信号监控` 同轮也命中同样症状，说明这条缺陷在最新窗口仍然活跃，且受影响任务并未收敛。
+- 到 `22:01` 的最新窗口，抖动又从 `Monitor_Watchlist_11` 漂移到了 `全天原油价格3小时播报` 与 `小米破位预警`：前两者同轮回落成 `JsonUnknownStatus + execution_failed`，而 `Monitor_Watchlist_11` 反而恢复为 `JsonNoop + skipped_noop`，再次说明当前是公共输出契约不稳定，而不是单一 watchlist prompt 损坏。
+- 到 `2026-04-16 22:01 -> 22:31 -> 23:01` 这一组连续窗口里，`Monitor_Watchlist_11` 先继续落成 `JsonUnknownStatus + execution_failed`，随后又恢复为 `noop + skipped_noop`，说明缺陷已从“是否静默吞掉”阶段转成“失败与恢复在相邻轮次间来回摆动”。
+- 到 `23:31` 与 `00:01` 的最新窗口，抖动并没有收敛，反而继续跨任务漂移：`存储板块加仓信号监控`、`小米30港元破位预警`、`Monitor_Watchlist_11` 在 30 分钟内依次落成 `execution_failed + skipped_error`。
+- `00:01` 的 `小米30港元破位预警` 样本尤其明确：模型在自由文本里已经知道“应返回 noop”，却仍输出 `<think>` 和解释性文字，导致解析器拿不到合法状态；说明当前问题不在业务判断本身，而在最终协议收口仍不稳定。
+- `00:01` 的 `Monitor_Watchlist_11` 也证明 `23:01` 的 `noop` 只是短暂波动，而非稳定修复，因为同一任务在一个小时内又再次回到 `JsonUnknownStatus + execution_failed`。
+- `00:31` 的窗口则说明故障形态又发生了收缩：`小米30港元破位预警` 与 `存储板块加仓信号监控` 已恢复成 `JsonNoop + skipped_noop`，但 `Monitor_Watchlist_11` 仍继续产出 `JsonUnknownStatus + execution_failed`。
+- `01:31 -> 02:01` 的最新窗口进一步说明，“问题已收敛到单一 watchlist 模板”并不意味着已稳定：同一个 `Monitor_Watchlist_11` 在 30 分钟内先失败、后恢复为 `JsonNoop`，线上表现依旧是连续抖动。
+- `02:31 -> 03:01` 的最新窗口显示抖动形态再次变化：同一个 `Monitor_Watchlist_11` 先回到 `JsonUnknownStatus + execution_failed`，随后又不是恢复成合法 `JsonNoop`，而是退化成 `PlainTextSuppressed + skipped_noop`。
+- `03:01:02.600` 的 `raw_preview` 只剩 `<think>` 包裹的一句“Let me check the current prices...”和空数组 `[]`，说明解析器虽然压制掉了不可见文本，但并没有把这次结构退化视为失败，用户侧仍只看到“未命中不发送”。
+- `04:00 -> 04:30 -> 05:00` 的最新三轮又把这种抖动延续了一遍：同一个 `Monitor_Watchlist_11` 先正常 `JsonNoop`，30 分钟后回落到 `JsonUnknownStatus + skipped_error`，再过 30 分钟又恢复 `JsonNoop + skipped_noop`。
+- `05:00` 的恢复样本还说明，当前“恢复”并不意味着输出已经干净收口，因为原始响应仍然以 `<think>` 分析开头；只是这轮解析器还能从尾部状态 JSON 中勉强提取到 `noop`。
+- `05:00 -> 05:30 -> 06:00` 的最新三轮则连续保持 `JsonNoop`，说明当前小时窗内没有新的失败样本；但恢复样本仍都保留 `<think>` 前缀，解析器只是恰好能从尾部 JSON 提取状态。
+- `06:30` 与 `07:00` 的两轮追加样本继续维持 `JsonNoop`，把“未复现窗口”扩大到连续五轮；但 `07:00:24.629` 的 `raw_preview` 仍旧是 `<think>` + 自由文本分析 + 尾部 JSON 的形态，说明协议脆弱点尚未真正消失。
+- `07:30` 的最新样本证明，这个“连续五轮未复现”并不稳定：`存储板块加仓信号监控` 同轮又回落到 `JsonUnknownStatus + execution_failed`，说明故障仍会跨 heartbeat 模板漂移复现。
+- `08:00` 四条 heartbeat 又全部恢复为 `JsonNoop`，进一步说明当前线上表现不是“某个模板永久坏掉”，而是“相邻轮次间失败与恢复交替”的抖动。
+- 这意味着当前活跃风险已经从“多模板同时漂移”进一步收敛为“个别 watchlist 模板仍需观察是否真正稳定”，但由于最近失败样本仍发生在前一小时，缺陷状态依然不能关闭。
+- 同轮日志仍把 `execution_failed` 说成“未命中，本轮不发送”，说明除了协议收口抖动之外，运维/渠道可观测口径不一致的问题也还在。
+- 这说明当前并不是单个 watchlist prompt 失配，而是 heartbeat 输出协议在多条不同模板的监控任务上都可能失去稳定收口。
+- 对照 `11:30` 的最新日志、`run_id=1860`（`10:30`）、`1855`（`10:00`）、`1849`（`09:30`）和更早的 `01:31` 记录可以看到，这类 heartbeat 已经连续多轮维持同一症状，并没有随着时间窗切换自然恢复。
+- 这也说明问题不只是“偶发返回乱码”，而是模型已经完成了业务判断，却在最后结构化封装一步失配，监控链路因此丢失了本该可追踪的判定结果。
+- 数据库没有保存可供人工直接复核的最终文本预览，导致一旦进入 `JsonUnknownStatus`，排障信息同时丢失。
+- 由于最近样本已经同时出现 `parse_kind=JsonUnknownStatus + execution_failed` 与下一轮自动恢复为 `JsonNoop`，当前缺陷的状态应理解为“部分止血但强烈抖动”：错误不再总是伪装成 noop，但 heartbeat 仍会在不同任务、不同轮次上失去稳定的结构化收口。
+- `2026-04-16 22:01 -> 22:31 -> 23:01` 的连续三轮再次证明：同一个 `Monitor_Watchlist_11` 不需要任何配置变更，就会在失败与 noop 之间自行摆动，当前仍不具备可依赖的稳定性。
+- `09:30` 的最新窗口进一步说明，这种抖动并没有收敛到单一 watchlist 模板：`全天原油价格3小时播报` 这种时间判断型 heartbeat 也会在明确知道“应返回 noop”的情况下，仍因 `<think>` + `{}` 输出退化成 `JsonUnknownStatus + execution_failed`。
+- `10:00` 的恢复样本则再次证明，当前问题不是任务条件判断错了，而是模型输出能否稳定收口到解析器认可的最终状态对象仍具有随机性；同一个 `Monitor_Watchlist_11` 无需任何配置变更就会在半小时后自行恢复成 `noop`。
+- `10:30 -> 11:00` 的最新一对样本把这种抖动继续坐实：同一批 heartbeat 在 `10:30` 再次退化成 `JsonUnknownStatus`，但到 `11:00` 又全部恢复为 `JsonNoop`，中间没有任何任务配置改动。
+- `2026-04-20 10:30 -> 11:00` 的最新窗口补充说明，恢复也不是整批同时发生：`Monitor_Watchlist_11` 在 `10:30` 与 `11:00` 连续两轮都停留在 `JsonUnknownStatus + execution_failed`，而 `RKLB异动监控` 却在同一小时内从失败回摆成 `noop`，进一步证明当前根因仍是公共协议脆弱导致的模板级漂移，而不是单一任务配置错误。
+
+## 用户影响
+
+- 这是功能性缺陷，不是单纯质量波动。用户依赖 heartbeat 监控来发现触发条件，一旦解析失败被静默当成 `noop`，就可能漏掉本应触发的提醒。
+- 即便 14:00 这一轮已升级为 `execution_failed + skipped_error`，用户侧仍旧拿不到监控结果，所以功能损失没有消失，只是可观测性有所改善。
+- 问题影响的是“自动监控是否按约工作”，会直接破坏任务可信度，因此定级为 `P2`，而不是只影响表达质量的 `P3`。
+- 由于系统对用户和运维都没有显式失败信号，这类问题更容易长期潜伏。
+
+## 根因判断
+
+- heartbeat 输出协议对模型返回格式过于脆弱，出现非标准 JSON 或状态枚举漂移时，会落入 `JsonUnknownStatus`。
+- 最新 `13:30 -> 14:00` 的 TEM 样本说明，问题不是单一股票池模板或单一新闻模板损坏，而是 heartbeat 公共结构化输出仍依赖“自由文本 + 尾部 JSON”这条脆弱路径；只要模型把自然语言判断写得更满一层，就可能再次丢失合法 `status` 并被升级成失败。
+- 最近一小时同一任务在相邻轮次间会在 `JsonNoop` 与 `JsonUnknownStatus` 之间来回抖动，说明除了单个任务 prompt 外，解析器对“先给分析过程、最后未严格收口到状态 JSON”的输出也缺少足够稳健的兼容或强制约束。
+- `2026-04-18 01:31 -> 02:01` 的最新样本说明，当前抖动不再固定在 `Monitor_Watchlist_11`：同一小时里 watchlist 任务先失败后恢复，而 `小米破位预警` 又接棒回落为 `JsonUnknownStatus`，进一步支持“公共协议脆弱 + 多模板随机触发”的判断。
+- `01:31` 失败而 `02:01` 恢复的最新样本说明，这种抖动当前主要集中在 `Monitor_Watchlist_11` 这类多标的 watchlist 模板上；同一任务无需任何配置变更就会在连续两轮之间切换状态，进一步支持“公共协议脆弱 + 复杂模板更易触发”的判断。
+- `03:01` 的 `PlainTextSuppressed` 新样本说明当前并非只有“未知 status 枚举”这一种坏结果；当模型只返回被压制的思维文本与空数组时，现有链路仍会把它归并成 `noop + skipped_noop`，说明解析器与调度器对“无合法可见 payload”的收口也不够严格。
+- `04:30` 失败而 `05:00` 恢复的最新样本进一步说明，当前根因不是 watchlist 业务判断错误，而是同一模板在“保留 `<think>` 前缀的同时，还要稳定输出可解析状态对象”这一步仍不可靠；解析器是否能成功提取状态，取决于模型尾部收口是否恰好符合契约。
+- `05:00`、`05:30`、`06:00` 连续三轮都恢复为 `JsonNoop`，说明当前小时窗内已不再是“每 30 分钟必抖”状态；更像是存在已部分止血、但仍可能回退的协议脆弱点。
+- `06:30` 与 `07:00` 的两轮追加样本说明，这段“未复现窗口”已经延长到连续五轮；但因为 `Monitor_Watchlist_11` 的原始响应仍保留 `<think>` 前缀和自由文本分析，所以当前根因判断仍应保留“公共协议脆弱 + 复杂模板更易触发”。
+- `09:00` 的最新窗口补充说明，复杂模板并不是唯一触发点。`小米30港元破位预警` 这种简单阈值 heartbeat 仍会重新跌回 `JsonUnknownStatus`，而 `全天原油价格3小时播报` 又漂移成 `PlainTextSuppressed`，说明问题仍是公共协议脆弱，复杂模板只是更高频触发点。
+- `07:30` 的 `j_c1c1be63` 再次回落到 `JsonUnknownStatus + execution_failed`，说明这种脆弱性并没有收敛到单一 `Monitor_Watchlist_11` 模板，而是仍会在不同 heartbeat 模板之间漂移。
+- `08:00` 的恢复样本则反过来证明，当前根因不是业务条件判断错误，而是“保留 `<think>` 前缀的自由文本输出能否恰好在末尾稳定收口到合法状态 JSON”仍不可靠。
+- `08:30 -> 09:00` 的最新一对样本进一步说明，即使重新收敛回 `Monitor_Watchlist_11` 单模板，问题也仍表现为“相邻轮次自己恢复、下一轮又掉回未知状态”的协议抖动，而不是某次部署后的稳定修复。
+- `09:30` 的 `全天原油价格3小时播报` 新样本表明，问题并不依赖复杂的 watchlist 业务判断；即便模型只是在做简单的时间窗判断，只要最终输出仍保留 `<think>` 并以 `{}` 收尾，当前解析器也可能把它判成 `JsonUnknownStatus`。
+- `10:00` 的恢复样本则再次证明，当前根因不是某个 heartbeat 模板的业务逻辑错误，而是“允许自由文本分析存在时，最终状态 JSON 是否能被稳定收口/提取”的公共协议脆弱性。
+- 最近一小时新增的 `AAOI_动态监控`、`小米30港元破位预警` 与 `存储板块加仓信号监控` 样本说明这不是 `Monitor_Watchlist_11` 单任务 prompt 特例，而是 heartbeat 输出协议对多条不同模板的监控任务都不够稳健。
+- `23:31` 到 `00:01` 的最新样本进一步证明，问题并不是“模型不会判断触发条件”，而是模型即便在自由文本里已经写出“应该返回 noop / {}”，也仍无法稳定给出解析器认可的最终状态对象。
+- `18:01` 与 `19:01` 两个相邻批次一起看，同组任务已经出现“上一轮恢复、下一轮再掉回未知状态”的抖动形态，进一步说明问题不只是某个固定任务模板写坏，而是 heartbeat 输出协议缺少稳定的最终收口约束。
+- `00:31` 的恢复样本说明解析器与公共协议并非完全不可用；更像是 `Monitor_Watchlist_11` 这类多标的 watchlist 模板在自由文本收束成最终 JSON 时仍更容易失配，因此当前根因判断需要从“所有 heartbeat 都不稳”收缩为“公共协议脆弱 + 某些复杂模板更易触发”。
+- 但 `2026-04-18 00:31 -> 01:01` 的新增样本又把问题重新扩散回多条模板，说明“复杂 watchlist 更易触发”只是风险放大器，不是充分条件；更基础的根因仍是 heartbeat 协议允许模型先输出自由文本与 `<think>`，却没有强制保障最终状态对象稳定闭合。
+- 调度器曾把“无法识别状态”错误地归并进 `noop` 路径，造成功能性失败被静默吞掉；而 14:00 的运行结果表明，这一收口正在部分修正，但尚未彻底消除所有旧路径或旧实例。
+- 渠道侧日志仍沿用“心跳任务未命中，本轮不发送”的 noop 文案，说明即使数据库台账已按 `execution_failed` 落账，部分运行日志和可观测口径还没有完全跟上新的失败语义。
+- 现有落库字段只保留 `parse_kind` 与字符数，没有把原始响应片段保留下来，进一步放大了排障盲区。
+- `11:30 -> 12:00` 的最新窗口再次坐实这种抖动：`Monitor_Watchlist_11` 在 `11:30` 先回落到 `JsonUnknownStatus + execution_failed`，但 `12:00` 又自行恢复为 `JsonNoop + skipped_noop`；同一批次里的 `全天原油价格3小时播报` 则成功回到 `JsonTriggered + sent`，说明协议脆弱点仍未退出活跃态，只是继续在相邻轮次间摆动。
+- `12:30 -> 13:00` 的新一轮窗口进一步说明抖动仍在活跃：`Monitor_Watchlist_11` 在 `12:30` 还是 `JsonNoop + skipped_noop`，到 `13:00` 又回落为 `JsonUnknownStatus + execution_failed`；与此同时 `全天原油价格3小时播报` 与 `小米30港元破位预警` 同轮都保持 `JsonNoop`，说明问题仍主要集中在复杂 watchlist 模板，但公共协议脆弱性并未消失。
+- `13:30 -> 14:00` 的最新窗口再次重复同一模式：`Monitor_Watchlist_11` 刚在 `13:30` 恢复为 `JsonNoop + skipped_noop`，到 `14:00` 又回落为 `JsonUnknownStatus + execution_failed`；而同批 `原油播报` 与 `小米预警` 继续保持 `JsonNoop`，说明当前线上仍是“复杂 watchlist 模板高频抖动、简单 heartbeat 暂时稳定”的活跃故障态。
+- `14:30 -> 15:00` 的最新窗口把这种抖动再往前推了一轮：`Monitor_Watchlist_11` 在 `14:30` 与 `15:00` 连续两轮保持 `JsonUnknownStatus + execution_failed`，而 `小米30港元破位预警` 与 `RKLB异动监控` 又在同一个半小时窗口内从失败恢复为 `JsonNoop`，说明当前线上仍是“复杂 watchlist 模板最脆弱、其它 heartbeat 持续来回摆动”的活跃故障态。
+- `15:00 -> 15:30 -> 16:00` 的最新三轮把这一抖动继续坐实：同一 `Monitor_Watchlist_11` 在 15:00 失败、15:30 自恢复、16:00 再次失败，中间没有任何任务配置改动，说明当前根因仍是“自由文本 + 状态 JSON 最终收口不稳定”的公共协议脆弱性，而不是某次一次性脏数据。
+- `18:30 -> 19:00` 的最新窗口说明，这种抖动并没有退出活跃态：`小米30港元破位预警` 可以在半小时内从 `JsonUnknownStatus` 自恢复为 `JsonNoop`，但 `Monitor_Watchlist_11` 同一窗口仍连续两轮失败，说明问题仍会在不同 heartbeat 模板间轮流出现，而不是已经稳定收敛。
+- `20:31:16.628` 的最新失败窗口再次证明活跃故障没有退出：`Monitor_Watchlist_11` 在没有任何任务配置变更的情况下，又一次回落到 `JsonUnknownStatus + parse failure escalated`。
+- 而 `21:01:18.329` 紧随其后的恢复窗口又说明，这并不是稳定修复，只是同一模板再次短暂恢复为 `JsonNoop`。
+- 同一时间窗内，另一个真实 Feishu 会话已经正常返回 quota 友好文案并完成落库，说明当前系统并非普遍性发送或会话链路故障；最新未收口的问题仍集中在 heartbeat 结构化状态输出。
+- `17:30 -> 18:00` 的最新窗口继续重复同一抖动：`Monitor_Watchlist_11` 在 `17:30` 先回落到 `JsonUnknownStatus + execution_failed`，`18:00` 又恢复为 `JsonNoop`；同批次的 `小米30港元破位预警` 与 `全天原油价格3小时播报` 也都保留 `<think>` 前缀后才分别落成 `JsonNoop` / `JsonTriggered`。这说明当前线上依旧依赖解析器从自由文本尾部勉强提取状态，公共协议脆弱性没有收口。
+- `14:30 -> 15:00` 的最新窗口说明这种抖动仍在当前生产小时窗活跃：`Monitor_Watchlist_11` 在 `14:30`、`15:00` 连续失败，`RKLB异动监控` 在 `14:30` 失败后到 `15:00` 又恢复，而同批 `ASTS` 继续成功送达、`ORCL` 维持 `noop`。这再次说明问题不是整批调度故障，而是 heartbeat 结构化状态协议在复杂 watchlist 模板上的持续漂移。
+- `2026-04-20 08:31 -> 09:01` 的最新窗口说明这条缺陷仍未收口：`ORCL 大事件监控` 在 `08:31` 又一次跌回 `JsonUnknownStatus + execution_failed`，`09:01` 虽暂时回摆成 `noop`，但同批成功任务仍继续依赖 `<think>...JSON` 尾部提取或直接送达旧事件文本，说明公共协议依旧是漂移态，而不是结构化输出已稳定恢复。
+- `2026-04-20 10:00` 的最新窗口又把失败对象漂移成 `Monitor_Watchlist_11 + RKLB异动监控 + 小米破位预警` 三条并发失败，而同批 `ORCL/TEM大事件/原油播报` 又暂时恢复成 `noop`、`ASTS` 继续送达，进一步证明当前线上仍处于“相邻轮次自己回摆、下一轮再换模板掉回未知状态”的活跃坏态。
+
+## 修复情况（2026-04-16，待重新验证）
+
+- `crates/hone-channels/src/scheduler.rs` 已把 heartbeat 的解析失败从静默 `noop` 分支中拆出：
+  - `JsonUnknownStatus` 现在会返回 `error`，由各渠道 scheduler 落库为 `execution_failed + skipped_error`
+  - `JsonMalformed` 也同步升级为失败，不再继续伪装成正常 `noop`
+- 同一修复里补上了受控长度的 `raw_preview` 留存：
+  - heartbeat detail 现在会把原始响应摘要写进 `detail_json.raw_preview`
+  - 后续可以直接区分是“未知 status 枚举”“非法 JSON”还是“正常 noop”
+- 这样一来，监控类 heartbeat 任务在模型已经跑完但结构化收口失败时，不会再被后台静默吞掉。
+- 到 `2026-04-16 14:00` 的 `run_id=1889`，未知状态已经落成 `execution_failed + skipped_error`，说明这部分止血开始在线上生效。
+- 但更早轮次的 `run_id=1860` 与 `1865` 仍落成 `noop + skipped_noop`，而且 `14:00` 这一轮依然持续产出 `JsonUnknownStatus`；因此本单只能更新为“状态有变化但问题仍活跃”，不能关闭或降级。
+- `2026-04-17 02:01` 的 `run_id=2045` 表明，失败落账的止血仍在，但同一任务下一轮又会恢复成 `JsonNoop`；因此当前更准确的结论是“失败收口已生效，但输出协议抖动仍未收口”。
+- `2026-04-17 03:01` 的 `run_id=2051` 进一步说明，当前止血只覆盖了 `JsonUnknownStatus` 这类显式未知状态；一旦输出退化成 `PlainTextSuppressed`，链路仍会回落为 `noop + skipped_noop`，因此“结构退化不再静默吞掉”的修复尚未完整覆盖。
+- `2026-04-17 05:00` 到 `07:00` 的连续稳定窗口只能说明问题短暂收敛，不能说明已修复；`2026-04-17 07:30` 的 `run_id=2093` 已再次证明同类 heartbeat 仍会回落到 `JsonUnknownStatus + execution_failed`。
+- `2026-04-17 08:00` 新一轮虽已恢复为 `JsonNoop`，但 `Monitor_Watchlist_11` 与 `存储板块加仓信号监控` 的 `raw_preview` 仍都保留 `<think>` 前缀，说明结构化成功仍然依赖解析器勉强从尾部提取状态，而非输出契约本身已经稳定。
+- `2026-04-17 08:30` 的 `run_id=2105` 与 `09:00` 的 `run_id=2114` 组成了最新“恢复后半小时内再次失败”证据，说明当前止血仍只覆盖“失败可见化”，并没有修复 heartbeat 输出协议本身的抖动。
+- `2026-04-17 09:30` 的 `run_id=2119` 与 `2121` 说明，当前止血仍只覆盖“失败不再伪装成 noop”的可见化层；协议抖动本身已经再次从 `Monitor_Watchlist_11` 扩散到 `全天原油价格3小时播报`。
+- `2026-04-17 10:00` 的 `run_id=2125` 虽让 `Monitor_Watchlist_11` 暂时回到 `noop + skipped_noop`，但这只能说明当前线上仍处于“相邻轮次自行恢复、下一轮可能再掉回去”的抖动态，不能视为修复完成。
+- `2026-04-17 10:30` 的新一轮再次扩散到 `全天原油价格3小时播报` 与 `Monitor_Watchlist_11`，说明抖动仍在线上持续。
+- `2026-04-17 11:00` 的三条任务（`全天原油价格3小时播报`、`小米30港元破位预警`、`Monitor_Watchlist_11`）又都恢复为 `JsonNoop`；因此本单仍应维持“问题活跃但呈抖动态”，不能调整为 `Fixed`。
+- `2026-04-17 13:00` 的 `run_id=2144` 又把 `Monitor_Watchlist_11` 打回 `execution_failed + skipped_error`，而同批 `run_id=2142/2143` 仍保持 `JsonNoop`；这说明本单不仅未修复，且仍在最新窗口持续复现。
+- `2026-04-17 14:00` 的 `run_id=2150` 进一步说明，当前止血结论仍只能停留在“失败可见化有效”；`Monitor_Watchlist_11` 依旧会在相邻半小时窗口内从 `JsonNoop` 再次跌回 `JsonUnknownStatus + execution_failed`，因此本单仍不能升为 `Fixing` 或 `Fixed`。
+- `2026-04-17 15:00` 的 `run_id=2156` 与 `16:00` 的 `run_id=2161` 继续把同一 watchlist 打回 `execution_failed + skipped_error`，而 `15:30` 的 `run_id=2159` 只是中间短暂恢复为 `JsonNoop`；因此本单在最新小时窗里仍是活跃抖动态，不能调整为已修复。
+- `2026-04-17 17:00` 的 `run_id=2166/2167/2168` 又全部恢复为 `noop + skipped_noop`，说明上一小时的失败并未持续到当前轮次；但 `hone-feishu.release-restart.log` 同轮仍记录三条 heartbeat 的 `raw_preview` 以 `<think>` 开头，只是解析器这次成功从尾部提取了 `{"status":"noop"}`，因此问题更准确地表现为“失败可见化已生效，但协议脆弱性仍未收口”。
+- `2026-04-17 17:30` 的 `run_id=2171` 与 `18:00` 的 `run_id=2172/2173/2174` 继续说明，本单在最新小时窗里仍处于“半小时失败、下一轮恢复”的活跃抖动态；而且恢复轮次的 `raw_preview` 依旧保留 `<think>` 前缀，因此不能调整为 `Fixing` 或 `Fixed`。
+
+## 回归验证
+
+- `cargo test -p hone-channels heartbeat_unknown_json_status_marks_execution_failed -- --nocapture`
+- `cargo test -p hone-channels heartbeat_malformed_json_marks_execution_failed -- --nocapture`
+- `cargo test -p hone-channels heartbeat_ -- --nocapture`
+- `cargo check -p hone-channels`
+- `rustfmt --edition 2024 --check crates/hone-channels/src/scheduler.rs`
+- `git diff --check`
+
+## 后续建议
+
+- 先核对当前运行实例是否都已部署包含上述修复的 scheduler 版本；14:00 这轮已经看到 `execution_failed + skipped_error`，但更早轮次仍是 `noop + skipped_noop`，说明版本或路径可能处于混合态。
+- 如果后面还观察到 heartbeat 在 `JsonNoop` 和 `JsonUnknownStatus` 之间抖动，可以继续收紧 prompt / parser 契约，让模型在末尾 JSON 收口更稳定。
+- 需要把 `PlainTextSuppressed` 这类“无合法状态但被压制成空结果”的场景也纳入失败收口，否则 watchlist 任务会继续以 `skipped_noop` 伪装成功。
+- 如需更强的运维可观测性，可以再把 `parse_kind` 聚合到状态页或告警面板，而不只停留在 `cron_job_runs.detail_json`。
+
+## 最新真实样本复核（2026-04-26 13:30-14:00 CST）
+
+- `data/sessions.sqlite3` -> `cron_job_runs`
+  - 最近一小时内新增两窗 heartbeat：`13:30` 的 `run_id=6652-6661` 与 `14:00` 的 `run_id=6663-6673`，11 条任务全部仍落成 `noop + skipped_noop + delivered=0`
+  - `13:30` 窗口里，`run_id=6652`（`全天原油价格3小时播报`）、`6658`（`RKLB异动监控`）、`6659`（`Monitor_Watchlist_11`）与 `6660`（`TEM大事件心跳监控`）继续落成 `parse_kind=PlainTextSuppressed`；`6653/6654/6655/6656/6657/6661` 则继续为 `JsonEmptyStatus`
+  - `14:00` 窗口里，`run_id=6663-6673` 再次全量停留在 `noop + skipped_noop`，没有任何一条恢复为“首字符即 `{` 的单段 JSON”；从最近一小时巡检视角看，heartbeat 公共契约仍未恢复到可称为稳定的状态
+- `data/runtime/logs/sidecar.log`
+  - `2026-04-26 13:30:07.045`，`全天原油价格3小时播报` 的 `raw_preview` 仍是 `<think>...</think>\n\nnoop`，被记为 `starts_with_json=false parse_kind=PlainTextSuppressed`
+  - `2026-04-26 13:30:08.797`，`CAI破位预警` 输出 `<think>...</think>\n\n{\"noop\":true}`，继续被记为 `JsonEmptyStatus`
+  - `2026-04-26 13:30:18.793` 与 `13:30:27.587`，`RKLB异动监控` 和 `Monitor_Watchlist_11` 继续先输出长段自然语言复盘，再被吸收为 `PlainTextSuppressed`
+  - `2026-04-26 13:30:30.213`，`TEM大事件心跳监控` 的 `raw_chars=3268`，整段价格/新闻说明前面仍保留 `<think>`，最终仍被静默吞成 `skipped_noop`
+  - 同窗还连续出现 Tavily `usage limit` 告警，但 `RKLB异动监控`、`Monitor_Watchlist_11`、`小米破位预警` 最终都没有升级成新的独立发送故障，仍落回这条 heartbeat 结构化协议缺陷的既有坏态
+- 这批 13:30-14:00 样本说明，`2026-04-24` 引入的 `<think>` 清洗与 parser 收紧仍没有让最新线上 heartbeat 恢复成稳定纯 JSON 首包：
+  - 简单时间窗判断任务仍会输出自然语言 `noop`；
+  - 简单阈值预警仍会输出缺少合法状态字段的 JSON 片段；
+  - 复杂 watchlist / 大事件模板则继续输出整段自然语言解释后被后台静默吸收。
+- 因此本单继续维持 `Fixing`、严重等级保持 `P2`。本轮没有发现需要拆分的新根因；最近一小时新增证据仍完全落在“heartbeat 输出结构持续漂移，链路以 `skipped_noop` 吸收”的既有缺陷范围内。

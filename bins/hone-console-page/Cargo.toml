@@ -1,0 +1,10 @@
+[package]
+name = "hone-console-page"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hone-core = { workspace = true }
+hone-web-api = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

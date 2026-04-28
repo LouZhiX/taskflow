@@ -1,0 +1,447 @@
+# Bug: Heartbeat 已触发事件在无新增增量时跨窗口重复提醒
+
+- **发现时间**: 2026-04-19 10:04 CST
+- **Bug Type**: Business Error
+- **严重等级**: P3
+- **状态**: New
+- **证据来源**:
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-26 01:30-02:01 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=6394`，`executed_at=2026-04-26T01:30:53.216343+08:00`，仍是 `noop + skipped_noop + delivered=0`；`sidecar.log` 明确把“上一轮已提醒的 RKLB/ORCL/ASTS 旧事件”作为去重基线。
+      - 仅约 30 分钟后，同一任务 `run_id=6406`，`executed_at=2026-04-26T02:01:21.369126+08:00`，再次落成 `completed + sent + delivered=1`。
+      - `response_preview` 又把 `RKLB 盘前跌幅超 5%` 与 `Blue Origin 4 月 25 日发布新版 Blue Ring 太空拖船` 组合成“重大事件检测”送达；但同一 `Blue Origin/RKLB 竞争威胁 + 显著下跌` 主题已经在 `run_id=6337`（`2026-04-25T23:01:25.769298+08:00`）送达，本轮之间没有看到新的独立公司公告，只是重新包装同一 4 月 25 日旧事件。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-26 02:01:17.634-02:01:17.635` 同步记录 `parse_kind=JsonTriggered` 与成功 `deliver`；`raw_preview` 仍以 `<think>` 开头，显式复盘 “quote data shows the pre-market session with dayHigh 86.41 and current price 79.68” 后再次判定触发，说明当前去重仍依赖模型临场重述，而不是稳定的“已提醒事实”集合。
+      - 这组最新样本说明重复提醒缺陷仍然活跃，并继续表现为“同一持仓 heartbeat 在中间多个 `noop` 窗口后，又把同一旧催化重新包装成新增送达”。它不阻断主功能链路，但持续制造提醒噪音，因此保持 `P3`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-24 10:31-11:00 最新巡检样本：
+      - `job_name=ORCL 大事件监控`
+      - `run_id=5504`，`executed_at=2026-04-24T10:31:05.712383+08:00`，落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 再次把 `ORCL 取消与 Super Micro Computer 价值约 11-14 亿美元 GB300 NVL72 订单` 和 `ORCL 单日跌 5.98%` 组织成触发提醒；这不是新公告或新价格窗口，而是同一 4 月 23 日旧事实的再次送达。
+      - 仅约 29 分钟后，同一目标下 `job_name=持仓重大事件心跳检测` 的 `run_id=5515`，`executed_at=2026-04-24T11:00:44.592950+08:00`，又落成 `completed + sent + delivered=1`
+      - `response_preview` 再次把同一 `ORCL - SMCI大单取消，AI基础设施需求信号走弱` 作为持仓重大事件送达；`sidecar.log` 同步记录本轮仍把同一 ORCL 旧事件视为当前增量，而不是继承 10:31 已提醒事实。
+      - 同一 `11:00` 批次里，`run_id=5514`（`ORCL 大事件监控`）又退回 `noop + skipped_noop`，说明重复提醒已不只表现为“同一 job 跨窗口重报”，也表现为“一个专用 heartbeat 刚发完，同目标聚合 heartbeat 又在半小时内重复包装同一旧事实”。
+      - 这组最新样本说明重复提醒缺陷仍然活跃，并且影响范围已扩展到同一用户目标下的跨 job 重复送达。它不阻断主功能链路，但持续制造提醒噪音，因此保持 `P3`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-24 07:31-08:01 最新巡检样本：
+      - `job_name=ORCL 大事件监控`
+      - `run_id=5427`，`executed_at=2026-04-24T07:31:24.612850+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 又把 `Oracle 取消 Super Micro Computer（SMCI）约 11-14 亿美元 GB300 NVL72 订单` 与 `ORCL 单日跌 5.98%` 组织成触发提醒；同一根因在 `run_id=5356`（`2026-04-24T04:30:26.235355+08:00`）已由同一 job 送达，07:31 这轮没有新的独立公告、额外订单变化或新的价格窗口，只是把同一 4 月 23 日旧事实重新推送。
+      - 约 30 分钟后，同一 job `run_id=5433`（`2026-04-24T08:01:16.770545+08:00`）又回到 `noop + skipped_noop`，说明 ORCL 这条 heartbeat 仍在相邻窗口 `triggered -> noop` 摇摆，而不是由稳定的“已提醒事实”基线抑制重复送达。
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=5438`，`executed_at=2026-04-24T08:01:43.755453+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 把 `Portnoy Law Firm 于 2026-04-21 宣布调查 AST SpaceMobile` 包装成 `【ASTS - Portnoy Law Firm 证券欺诈调查】`；但同一事件早在 `run_id=5281`（`2026-04-24T01:00:46.272224+08:00`）就已由同一 `持仓重大事件心跳检测` 送达，本轮只是因为 06:31 的上一条提醒改发了 `BlueBird 7/FCC` 组合，就把旧的 Portnoy 调查重新视作“新增”。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-24 08:01` 同步记录 `run_id=5438` 为 `parse_kind=JsonTriggered` 且 `starts_with_json=false`；`raw_preview` 还明确写出“之前（06:31 那轮）的推送没有包含这条信息”，说明当前去重范围仍只看最近一次提醒内容，而不是稳定维护整条链路的已提醒事实集合。
+      - 这组最新样本说明重复提醒缺陷仍然活跃，并且已扩散到“同一 job 数小时后重报同一旧事实”与“同一持仓 heartbeat 因上一轮换了别的主题，就把更早送达过的旧事实重新当新增”两种形态。它不阻断主功能链路，但持续制造提醒噪音，因此保持 `P3`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-24 06:31 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=5405`，`executed_at=2026-04-24T06:31:42.538595+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 又把 `BlueBird 7 进入错误轨道并将自然离轨`、`该信息在 4 月 20-21 日被市场充分消化` 组织成 `【ASTS 双触发 - 请关注】` 送达；这些事实在本文件既有样本里已经由 `ASTS 重大异动心跳监控` 和同一持仓 heartbeat 多次发送，不属于 06:30-06:31 窗口内新发生的独立催化。
+      - 仅约 31 分钟前，同一目标下 `run_id=5404`（`ASTS 重大异动心跳监控`，`2026-04-24T06:30:33.347345+08:00`）刚转为 `noop + skipped_noop`；这说明不同 heartbeat 之间仍没有共享稳定的“已提醒事实”基线，一个链路刚判断应跳过，另一个链路就会把同一旧事实重新包装成触发提醒。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-24 06:31:39.976-06:31:39.977` 记录同一任务 `parse_kind=JsonTriggered` 与成功 `deliver`，`raw_preview` 先复盘 `BlueBird 7` 与 `FCC` 历史事实，再抽取触发正文；根因仍是“什么算新增”依赖模型临场拼接，而不是持久去重状态。
+      - 这组最新样本说明重复提醒已经不只表现为同一 job 在相邻窗口 `triggered -> noop -> triggered` 回摆，也表现为不同 heartbeat 对同一旧事实交叉重报。它不阻断主功能链路，但持续制造提醒噪音，因此保持 `P3`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-24 05:30-06:00 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=5383`，`executed_at=2026-04-24T05:30:38.532569+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 又把 `FCC 于 2026-04-22 授予 AST SpaceMobile 商业授权` 作为 `重大基本面事件（FCC监管进展）` 送达；同一 FCC 事件已在更早多个窗口和同文档既有样本里多次发送，不属于 05:30 窗口内新发生的独立催化。
+      - 仅约 30 分钟后，同一任务 `run_id=5390`，`executed_at=2026-04-24T06:00:24.414999+08:00`，又转回 `noop + skipped_noop`；`detail_json.raw_preview` 明确写 `上一轮已处理的 FCC 授权事件`，说明去重基线仍依赖最近一轮临场判断，而不是稳定持久化的“已提醒事实”状态。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-24 05:30:35.916-05:30:35.916` 记录 `parse_kind=JsonTriggered` 与成功 `deliver`，在 `06:00:24.414-06:00:24.418` 又记录同任务 `parse_kind=JsonNoop`；同一旧事件在相邻两个窗口里继续出现 `triggered -> noop` 回摆。
+      - 这组最新样本说明重复提醒问题仍然活跃，而且根因还是“什么算新增”缺少稳定共享基线。它不阻断主功能链路，但会继续制造提醒噪音，因此保持 `P3`。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-24 01:00-02:00 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=5281`，`executed_at=2026-04-24T01:00:46.272224+08:00`，落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 在 `01:00` 先发送 `TEM 与 USC Keck 医学院合作`、`ASTS Portnoy Law Firm 调查` 这组“增量事件”。
+      - 仅约一小时后，同一任务 `run_id=5302`，`executed_at=2026-04-24T02:00:42.242764+08:00`，再次落成 `completed + sent + delivered=1`
+      - `response_preview` 又把 `RKLB 4月23日第二次 JAXA 专属发射成功` 与 `ORCL 取消 Supermicro 合同` 组合成 `双重增量更新` 送达；其中 ORCL 合同取消已在 `run_id=5290`（`ORCL 大事件监控`，`2026-04-24T01:30:31.666448+08:00`）单独触发并送达，仅隔约 30 分钟又被持仓 heartbeat 重新包装成新提醒。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-24 02:00:39.116-02:00:39.118` 同步记录 `parse_kind=JsonTriggered` 与成功 `deliver`；raw preview 仍是自由文本分析后再从尾部抽取结构化结果，说明当前“什么算新增”仍由模型临场拼接，不是共享的稳定去重基线。
+      - 这组最新样本说明重复提醒已经不只发生在 ASTS/TEM 这类旧事件上；同一个用户目标下，`ORCL 取消 Supermicro 合同` 这种 01:30 刚单独播报过的事件，02:00 又会被持仓 heartbeat 二次包装为“新增”。它不阻断主功能链路，但会持续放大提醒噪音，因此继续按 `P3` 跟踪。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-23 17:31-18:01 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=5099`，`executed_at=2026-04-23T17:31:15.674891+08:00`，落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 发送 `RKLB — Stifel上调目标价至$105，评级维持Buy`；这是 4 月 20 日的旧机构研报，被包装成 4 月 23 日盘中的“增量事件”送达。
+      - 约 30 分钟后，同一任务 `run_id=5110`，`executed_at=2026-04-23T18:01:08.820567+08:00`，再次落成 `completed + sent + delivered=1`
+      - `response_preview` 又把 `ASTS FCC商业授权批准`、`BlueBird 7事故后的监管对冲` 与 `Oracle/Google Cloud 扩展AI合作` 组合成 `ASTS + ORCL 双增量事件检测` 送达；其中 ASTS/FCC/BlueBird 事件已在更早多个窗口发送，ORCL 合作新闻也来自 2026-04-22，并非 18:00 窗口内新出现的独立催化。
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-23 18:01:07.156-18:01:07.158` 同步记录 `parse_kind=JsonTriggered` 与成功 `deliver`；raw preview 还明确写出 `RKLB ... 已在最近已送达中`、`TEM ... 无新重大事件`，却仍把 ASTS/FCC 与 ORCL 旧新闻重组后作为“新双增量事件”发出，说明去重/增量基线仍是临场拼接而非稳定状态。
+      - 这两条最新样本都不是发送链路故障，而是同一持仓 heartbeat 在 30 分钟窗口内不断改写“什么算新增”；它不阻断主功能链路，但会造成提醒打扰和用户对“只报新增”的信任下降，因此继续按 P3 跟踪。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-23 12:00 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=4976`，`executed_at=2026-04-23T12:00:32.792424+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 继续围绕 `FCC已于2026年4月22日授予AST SpaceMobile商业授权` 与 `BlueBird 7事故后的低点大幅反弹` 展开；同一 ASTS/FCC/BlueBird 事件已经在 `run_id=4932`（`2026-04-23T10:01:36.893968+08:00`）和更早窗口送达。
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=4977`，`executed_at=2026-04-23T12:00:35.972391+08:00`，同样落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 把 `AACR Annual Meeting 2026（4月17-22日已于圣迭戈举行）` 和 4月上旬/中旬合作旧闻重新包装成利好事件触发；同一 TEM/AACR 持续性会议事件已在 2026-04-20 多个窗口出现过 `noop -> triggered` 回摆。
+      - 两条 12:00 样本都不是投递失败，而是旧事件去重和增量判断继续不稳定；它们不阻断主功能链路，但会造成提醒打扰和用户对心跳任务“只报新增”的信任下降，因此继续按 P3 跟踪。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-23 10:01 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4932`，`executed_at=2026-04-23T10:01:36.893968+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 又围绕 `BlueBird 7 因 Blue Origin 火箭故障部署失败` 与 `FCC 于 4月22日批准 AST SpaceMobile 商业授权` 展开；同一 ASTS/FCC/BlueBird 事件已在 `run_id=4874`（`2026-04-23T08:01:41.547823+08:00`）由 `持仓重大事件心跳检测` 送达，也已在更早窗口多次由 ASTS heartbeat/持仓 heartbeat 送达。
+      - 同轮正文明确写出 `当前价84.66美元，较前收盘80.01美元上涨5.81%，未触发8%盘中涨跌幅阈值`，最终仍以 `条件2（重大基本面事件）已满足` 触发，说明这次不是价格阈值误判，而是旧重大事件缺少稳定去重基线。
+      - 这不是新的独立发送故障：发送链路成功，且问题仍是已提醒事实在后续窗口被重新包装成当前触发，因此继续按 P3 跟踪；它不阻断主功能链路，但会造成提醒打扰和用户对监控增量性的信任下降。
+    - 2026-04-23 04:31-05:00 最新巡检样本：
+      - `job_name=持仓重大事件心跳检测`
+      - `run_id=4794`，`executed_at=2026-04-23T04:31:05.358230+08:00`，再次落成 `execution_status=completed`、`message_send_status=sent`、`delivered=1`
+      - `response_preview` 又围绕 `ASTS FCC批准商业授权`、`BlueBird 7进入错误轨道` 与股价反弹展开；同一 FCC/BlueBird 事件已在 `run_id=4727`（`2026-04-23T01:30:45.491792+08:00`）送达，且 `02:00`、`02:30`、`03:00`、`03:30`、`04:01` 多轮已经转为 `noop`
+      - `data/runtime/logs/sidecar.log` 在 `2026-04-23 04:31:02.963` 同步记录 `parse_kind=JsonTriggered` 与 `deliver_preview="ASTS重大事件：FCC批准商业授权..."`；`05:00:24.333` 下一轮又转为 `JsonNoop`，raw preview 明确以 `last notification at 04:31:05 Beijing time` 作为去重基线
+      - 这说明新任务的去重状态不是稳定的“已提醒事实”持久化，而是依赖最近一轮投递结果；即使连续多轮 `noop` 后，同一 ASTS/FCC 旧事件仍会重新回摆成 `triggered + sent`。
+    - 2026-04-23 01:03-02:00 最新巡检样本：
+      - `session_id=Actor_feishu__direct__ou_5f64ee7ca7af22d44a83a31054e6fb92a3` 在 `2026-04-23T01:03:03+08:00` 收到用户反馈：“这个信息不错 不过昨天晚上我已经从富途牛牛上知道 你提醒的还是太晚了。”
+      - 同一会话 `01:06-01:07` 创建并确认 `持仓重大事件心跳检测`，assistant 明确承诺“不拿旧闻当新消息 / 不重复券商App已经推送的普通新闻 / 只筛重大增量”。
+      - 新任务首轮 `run_id=4727`（`job_name=持仓重大事件心跳检测`，`executed_at=2026-04-23T01:30:45.491792+08:00`）仍落成 `completed + sent + delivered=1`，`response_preview` 把 `ASTS FCC 商业授权`、`BlueBird 7 部署失败`、`Portnoy Law Firm` 调查和旧收盘价重新包装成提醒。
+      - 下一轮 `run_id=4736`（`2026-04-23T02:00:26.792600+08:00`）才转为 `noop + skipped_noop`，`raw_preview` 明确写出 “last reminder covered: ASTS: FCC approval ... BlueBird 7 deployment failure ...”，说明系统把上一轮已投递结果当成去重基线，但没有把用户刚刚表达的“已知/太晚/不要重复普通新闻”纳入初始基线。
+      - 这不是新的独立发送故障：发送链路成功，且 02:00 能基于上一轮投递记忆跳过；问题仍是 heartbeat 去重/基线状态依赖模型临场与投递历史，而非稳定的用户上下文和已提醒事实状态。它主要造成提醒质量和打扰问题，不阻断功能链路，因此继续按 P3 跟踪。
+    - 2026-04-22 21:01 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4623`，`executed_at=2026-04-22T21:01:02.489544+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 再次围绕同一 `BlueBird-7 卫星未能进入预定轨道 / Blue Origin 卫星发射事故` 旧事件发送，同时叠加 `FCC授予AST SpaceMobile商业运营授权` 与 `检查时间：2026年4月22日 21:00 北京时间` 包装成当前触发。
+      - 同一任务在 `run_id=4613`（`2026-04-22T20:31:28+08:00`）刚刚落成 `noop + skipped_noop`，但半小时后又回摆成 `triggered + sent`；当前报价字段还明确写出 API 数据是前一交易日收盘基准，说明没有稳定的“已提醒事实”去重状态。
+    - 2026-04-22 15:32 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4512`，`executed_at=2026-04-22T15:32:04.815465+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 再次围绕同一 `BlueBird 7 发射失败 / Blue Origin New Glenn NG-3 / 未能进入计划轨道` 旧事件发送，并把 `Portnoy Law Firm` 调查、`4月20日收盘价` 和 `检查时间：2026-04-22 15:30` 包装成当前提醒。
+      - 同一任务在 `run_id=4501`（`2026-04-22T15:01:36+08:00`）刚刚落成 `noop + skipped_noop`，但 `15:32` 又回摆成 `triggered + sent`；两轮之间没有看到新的独立公司公告、轨道处置结果或用户配置变化。
+      - `detail_json.scheduler.raw_preview` 已承认价格时间戳是 `2026年4月20日` 的停牌前/上一交易日旧数据，却仍把同一旧事件判定为本轮触发，说明去重仍依赖模型临场判断而非持久化已提醒事实状态。
+    - 2026-04-22 10:02 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4421`，`executed_at=2026-04-22T10:02:59.807130+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 再次围绕同一 `BlueBird 7 发射失败 / Blue Origin NG-3 / 未能到达预定轨道` 旧事件发送，并新增 `Portnoy Law Firm` 调查、盘后报价与检查时间包装成当前提醒
+      - 同一任务在 `run_id=4346`（`2026-04-22T07:01:38+08:00`）已把同一 BlueBird 7 失败事件送达；`07:31`、`08:01`、`09:01`、`09:31` 多轮虽转为 `noop`，但 `raw_preview` 仍持续消费同一旧事件
+      - 这说明去重状态仍不稳定：同一旧事件可以在若干 `noop` 后再次被包装为 `triggered + sent`，并非基于持久化的“已提醒事实”抑制。
+    - 2026-04-22 07:01-08:01 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4346`，`executed_at=2026-04-22T07:01:38.022661+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 仍围绕同一 `BlueBird 7 卫星发射失败 / Blue Origin NG-3 / 未能进入计划轨道` 旧事件展开，并把检查时间更新为 `2026-04-22 07:00:59 北京时间`
+      - 同一事件此前已在 2026-04-21 19:00、20:00 等窗口反复送达；本轮没有看到新的独立公司公告、轨道处置结果或用户配置变化，却再次投递给用户
+      - 后续 `run_id=4355`（`07:31:24`）与 `run_id=4362`（`08:01:19`）转为 `noop + skipped_noop`，但 `raw_preview` 仍继续消费同一 BlueBird 7 旧事件，说明去重仍依赖模型临场摇摆而非稳定的已提醒事实状态。
+    - 2026-04-21 19:00-20:00 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4088`，`executed_at=2026-04-21T19:00:55.979965+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 继续围绕同一 `BlueBird 7` 卫星损失旧事件展开，写出 `AST SpaceMobile确认其于4月19日使用New Glenn火箭发射的BlueBird 7卫星已损失`
+      - `run_id=4108`，`executed_at=2026-04-21T20:00:34.832684+08:00`，约一小时后再次 `completed + sent + delivered=1`
+      - `response_preview` 仍写 `BlueBird 7 卫星发射失败` 与 `Blue Origin NG-3` 低于计划轨道，只是把检查时间改为 `2026-04-21 20:00`，并更新报价/日内低点
+      - 两轮之间没有看到新的独立公司公告、轨道处置结果或新的用户配置变化；说明旧事件去重仍未形成稳定状态记忆，系统继续把同一旧事实重新包装为当前窗口触发提醒。
+    - 2026-04-21 18:30-19:00 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4077`，`executed_at=2026-04-21T18:31:09.777487+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 继续围绕同一 `BlueBird 7` 发射失败 / 低于计划轨道 / 卫星损失事件展开，触发时间写为北京 `2026-04-21 18:30`
+      - `run_id=4088`，`executed_at=2026-04-21T19:00:55.979965+08:00`，仅约半小时后再次 `completed + sent + delivered=1`
+      - `response_preview` 仍写 `AST SpaceMobile确认其于4月19日使用New Glenn火箭发射的BlueBird 7卫星已损失`，只是把价格影响改写成盘前跌幅、开盘跌幅和当前价口径
+      - 两轮之间没有看到新的独立公司公告、轨道处置结果或新的用户配置变化；说明 `BlueBird 7` 同一旧事件仍在相邻窗口里被重新包装成新触发提醒。
+  - `data/runtime/logs/sidecar.log` / `data/runtime/logs/web.log`
+    - `2026-04-21 18:30` 与 `19:00` 两轮均记录 `parse_kind=JsonTriggered` 与成功 `deliver`
+    - `19:00` 的 `raw_preview` 仍以 `<think>` 展开同一 BlueBird 7 卫星损失事实后输出触发消息，说明重复提醒不是发送幂等重放，而是模型每轮重新把旧事件判成 `triggered`。
+    - 2026-04-21 15:00-16:00 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=4007`，`executed_at=2026-04-21T15:00:42.441826+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 继续围绕 `BlueBird 7` 轨道偏差 / 未能进入计划轨道旧事件展开，并叠加 4 月 20 日盘中跌幅
+      - `run_id=4017`，`executed_at=2026-04-21T15:32:12.311292+08:00`，仅约 30 分钟后再次 `completed + sent + delivered=1`
+      - `response_preview` 继续写 `BlueBird 7 卫星在2026年4月20日确认发射失败`，仍是同一旧事实，没有新的独立公司公告、轨道处置结果或价格阈值跨越
+      - `run_id=4019`，`executed_at=2026-04-21T16:00:07.160785+08:00` 又转为 MiniMax HTTP 传输失败，说明旧事件去重仍没有形成稳定状态记忆；链路在重复送达与执行失败之间摇摆。
+  - `data/runtime/logs/web.log`
+    - `2026-04-21 15:32:03.313` 对应 `parse_kind=JsonTriggered`，`deliver_preview` 仍围绕同一 `BlueBird 7` 低轨/发射失败事件
+    - `2026-04-21 16:00:07.159` 同任务又因 `https://api.minimaxi.com/v1/chat/completions` 传输失败整轮跳过，未能证明去重逻辑恢复。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-21 14:30-15:00 最新巡检样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3997`，`executed_at=2026-04-21T14:30:36.988772+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 再次围绕 `BlueBird 7` 发射失败 / 错误低轨旧事件展开，并把同一事件叠加“今日盘中跌幅”重新推送
+      - `run_id=4007`，`executed_at=2026-04-21T15:00:42.441826+08:00`，仅过约 30 分钟又 `completed + sent + delivered=1`
+      - `response_preview` 继续写 `BlueBird 7 卫星于4月20日（周一）因 Blue Origin New Glenn NG-3 任务轨道偏差，未能进入计划轨道`，仍是同一旧事实
+      - 两轮之间没有看到新的独立公司公告或新的轨道处置结果，说明 13:30/14:01 短暂 `noop` 后，旧事件在 14:30 与 15:00 又连续两轮重新送达。
+    - 2026-04-21 13:01-14:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3967`，`executed_at=2026-04-21T13:01:52.193175+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `response_preview` 再次围绕 `BlueBird 7` 低轨 / 卫星损失旧事件展开，正文写出 `BlueBird 7 卫星发射失败（Blue Origin New Glenn NG-3 任务轨道偏差，卫星未能进入计划轨道）`
+      - `data/runtime/logs/web.log` 在 `2026-04-21 13:01:27.909` 同步记录 `parse_kind=JsonTriggered` 与相同 `deliver_preview`
+      - 仅过约半小时，`run_id=3973`（`13:30:26.864588`）又转为 `noop + skipped_noop`，但 `raw_preview` 仍继续分析同一 `BlueBird 7` 发射失败旧事实
+      - 到 `run_id=3987`（`14:01:22.890473`）继续 `noop + skipped_noop`，日志 `2026-04-21 14:01:22.889` 的 `raw_preview` 仍写出 `The data is the same` 并继续消费同一价格与旧事件数据
+      - 这说明最新窗口里旧事件去重仍没有稳定形成“已提醒事实”的状态记忆：13:01 仍会重报，后两轮虽压成 noop，但判断过程仍依赖模型临场摇摆，而非稳定的历史投递去重。
+    - 2026-04-21 12:30 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3957`
+      - `executed_at=2026-04-21T12:30:42.169507+08:00`
+      - `execution_status=completed`
+      - `message_send_status=sent`
+      - `delivered=1`
+      - `detail_json.scheduler.deliver_preview` 同时触发“盘中涨幅约 9.38%”与 `BlueBird 7` 于 `2026-04-19` 被送入错误低轨、卫星损失这一旧事件
+      - `detail_json.raw_preview` 明确把 `4月19日` 旧发射失败重新包装为本轮触发消息；没有看到新的轨道修正、官方新增公告或独立公司级事件
+      - 这说明到 2026-04-21 中午，ASTS 旧事件仍会在后续轮询窗口被重新送达；即使本轮叠加了盘中涨幅阈值，消息正文仍继续消费同一个已反复提醒过的 `BlueBird 7` 旧事件。
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 21:30-22:00 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3630`，`executed_at=2026-04-20T21:30:34.823333+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3642`，`executed_at=2026-04-20T22:00:28.638009+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都继续围绕同一 `BlueBird 7` 低于计划轨道旧事件展开，没有新的官方轨道修正、额外独立公告或新的价格阈值跨越
+      - 这说明最近一小时里，ASTS 旧事件仍会在相邻轮询窗口里被继续当成新的 `triggered` 结果送达
+  - `data/runtime/logs/web.log`
+    - `2026-04-20 21:30:32.406` 与 `22:00:24.956` 对应 ASTS heartbeat 都再次成功送达
+    - 两轮 `deliver_preview` 继续围绕同一 `BlueBird 7` 低轨事件展开，只是把跌幅与当前价更新到新的盘中数值，没有新的独立事件源
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 18:00-19:00 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3547`，`executed_at=2026-04-20T18:00:24.824813+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3568`，`executed_at=2026-04-20T19:00:33.405895+08:00`，仅过约 1 小时又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都继续围绕同一 `BlueBird 7` 低于计划轨道旧事件展开，没有新的轨道修正、价格阈值跨越或新的独立公告
+      - 这说明最近一小时里，ASTS 旧事件仍会在相邻轮询窗口里被再次当成新的 `triggered` 结果送达
+  - `data/runtime/logs/sidecar.log`
+    - `2026-04-20 18:00` 与 `19:00` 对应 ASTS heartbeat 都再次成功送达，正文继续围绕同一 `BlueBird 7` 低轨事件，只是把措辞从“发射异常”改写成“发射失败”，没有新增独立事件源
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 08:31-09:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3345`，`executed_at=2026-04-20T08:31:17.547421+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3363`，`executed_at=2026-04-20T09:01:33.325354+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都继续围绕同一 `BlueBird 7 被送入低于计划轨道` 旧事件展开，没有新的独立公告、轨道修正进展或新的价格阈值跨越
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=3344`，`executed_at=2026-04-20T08:31:16.855892+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=3362`，`executed_at=2026-04-20T09:01:32.217767+08:00`，仅过约 30 分钟又切回 `completed + sent + delivered=1`
+      - `3362` 的 `response_preview` 仍围绕同一 `AACR Annual Meeting 2026` 进行中事件、`Gilead` 合作与 `Predicta` 合作展开，没有看到新的独立公告、价格阈值跨越或新的会议节点
+      - 这说明最近一小时里，ASTS 继续连续重报同一旧事件，而 TEM 仍会把同一 ongoing event 在相邻窗口里从 `noop` 回摆成 `triggered`
+  - `data/runtime/logs/sidecar.log`
+    - `2026-04-20 09:01` 对应 ASTS 与 TEM heartbeat 都再次成功送达，且正文继续围绕前序窗口已经出现过的同一 `BlueBird 7` 低轨事件与 `AACR/Gilead/Predicta` 组合事实，没有新增独立事件源
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 05:01-06:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3270`，`executed_at=2026-04-20T05:01:30.466350+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3281`，`executed_at=2026-04-20T05:31:19.225338+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都仍围绕同一 `BlueBird 7 被送入低于计划轨道` 旧事件展开，没有看到新的独立公告、轨道修正、额外价格阈值跨越或新的公司级催化落地
+      - 之后 `run_id=3291`，`executed_at=2026-04-20T06:01:44.164566+08:00`，进一步退化成 `execution_failed + skipped_error`，说明“旧事件跨窗口重复送达”不仅还在持续，还会把后续窗口拖进新的失败形态
+  - `data/runtime/logs/web.log`
+    - `2026-04-20 05:01:29.559` 与 `05:31:17.675` 对应 ASTS heartbeat 都继续是 `parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都继续围绕同一 `BlueBird 7 低于计划轨道` 旧事件，没有新增独立事件源
+    - `2026-04-20 06:01:44.162` 则同任务直接记录 `success=false error="已达最大迭代次数 6"`，说明在重复消费同一旧事件之后，链路还会进一步退化为整轮失败
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 04:31-05:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3257`，`executed_at=2026-04-20T04:31:15.440929+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3270`，`executed_at=2026-04-20T05:01:30.466350+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都继续围绕同一 `BlueBird 7 被送入低于计划轨道` 旧事件展开，没有看到新的独立公告、轨道修正、额外价格阈值跨越或新的公司级催化落地
+      - 这说明最新一小时里，ASTS 已不仅仅是“停发一轮后重报”，而是相邻两个窗口都持续把同一旧事件当成新的 `triggered`
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=3259`，`executed_at=2026-04-20T04:31:18.050008+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=3269`，`executed_at=2026-04-20T05:01:28.904756+08:00`，仅过约 30 分钟又切回 `completed + sent + delivered=1`
+      - `3269` 的 `response_preview` 仍围绕同一 `AACR 2026` 进行中会议与重磅数据发布展开，没有看到新的财报、价格阈值跨越或新的独立公司公告
+      - 这说明最近一小时里，TEM 仍会把同一持续性会议事件在相邻窗口里从 `noop` 回摆成 `triggered` 并重新送达
+  - `data/runtime/logs/web.log`
+    - `2026-04-20 04:31:13.695` 与 `05:01:29.559` 对应 ASTS heartbeat 都继续是 `parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都围绕同一 `BlueBird 7 低于计划轨道` 旧事件，没有新增独立事件源，说明系统已在连续两轮直接重复送达同一催化
+    - `2026-04-20 04:31:18.048` 的 `TEM大事件心跳监控` 记录 `parse_kind=JsonNoop`
+    - `2026-04-20 05:01:26.804` 的同任务又记录 `parse_kind=JsonTriggered`，并把同一 AACR 会议进行中事件重新包装成当前窗口的新触发
+    - 两轮之间没有看到新的独立事件源，说明 ongoing event 去重与增量检测仍未生效
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-20 03:31-04:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3238`，`executed_at=2026-04-20T03:31:24.549535+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3248`，`executed_at=2026-04-20T04:01:27.407215+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 都围绕同一 `BlueBird 7 被送入低于计划轨道` 旧事件展开，没有看到新的独立公告、轨道修正、额外价格阈值跨越或新的公司级催化落地
+      - 这说明最新一小时里，ASTS 已不只是“`noop` 后重报”，而是连续两个相邻窗口直接重复送达同一旧事件
+    - 2026-04-20 02:31-03:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3217`，`executed_at=2026-04-20T02:31:15.279880+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=3227`，`executed_at=2026-04-20T03:01:19.446829+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - `3227` 的 `response_preview` 仍围绕同一 `BlueBird 7 已于4月19日发射，但被送入低于计划轨道` 的旧事件展开，没有看到新的独立公告、轨道修正进展、价格阈值跨越或新的公司级催化落地
+      - 这说明最新一小时里，ASTS 仍会把同一 `BlueBird 7` 旧事件在相邻窗口里从 `noop` 回摆成 `triggered` 并重新送达
+    - 2026-04-20 00:31-01:01 最近一小时最新样本：
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=3175`，`executed_at=2026-04-20T00:31:14.728265+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=3188`，`executed_at=2026-04-20T01:01:32.930174+08:00`，仅过约 30 分钟又切回 `completed + sent + delivered=1`
+      - `3188` 的 `response_preview` 仍围绕同一 `AACR Annual Meeting 2026` 进行中事件与 `Exhibitor Spotlight Theater session` 展开，没有看到新的独立公告、财报、价格阈值跨越或新的公司级催化落地
+      - 这说明最近一小时里，TEM 仍会把同一持续性会议事件在相邻窗口里从 `noop` 回摆成 `triggered` 并重新送达
+    - 2026-04-19 21:30-22:00 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3115`，`executed_at=2026-04-19T21:30:39.536730+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3123`，`executed_at=2026-04-19T22:00:25.003693+08:00`，仅过约 30 分钟又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 仍围绕同一 `BlueBird 7` 旧事件送达，只是把措辞在“已于当日发射升空”和“按计划今日发射”之间改写，没有看到新的独立公告、轨道结果或价格阈值跨越
+      - 这说明最新窗口里 ASTS 仍在跨半小时轮询重复送达同一旧催化，而且重复提醒时还会继续改写同一事实的时态
+    - 同一 `22:00` 批次里，`job_name=RKLB异动监控`
+      - `run_id=3122`，`executed_at=2026-04-19T22:00:24.025144+08:00`，最新落成 `completed + sent + delivered=1`
+      - `response_preview` 直接围绕 `2026年4月16日完成的 Mynaric 收购` 旧事件触发，没有看到新的并购进展、价格阈值跨越或独立公告
+      - 而此前同任务在 `19:01 -> 21:30` 多个窗口里先后表现为 `noop` 或 `execution_failed`，说明公共去重与增量识别依旧不稳定：旧事件可能长时间不报，随后又在新的轮询窗口里被重新当成“新触发”
+  - `data/runtime/logs/web.log`
+    - `2026-04-20 03:31:22.702` 与 `04:01:25.841` 对应 ASTS heartbeat 都记录 `parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都继续围绕同一 `BlueBird 7 低于计划轨道` 旧事件展开，没有新增独立事件源
+    - 这说明系统不仅会在 `noop -> triggered` 之间摇摆，也会在相邻两个窗口都维持 `triggered` 并继续重复送达
+    - `2026-04-20 02:31:15.278` 的 `ASTS 重大异动心跳监控` 记录 `parse_kind=JsonNoop`
+    - `2026-04-20 03:01:17.357` 的同任务又记录 `parse_kind=JsonTriggered`，并把同一 `BlueBird 7` 低轨发射结果重新包装成新触发
+    - 两轮之间没有看到新的独立事件源，说明系统仍会把已提醒过的旧事件在后续窗口重新当成新催化送达
+    - `2026-04-20 00:31:14.727` 的 `TEM大事件心跳监控` 记录 `parse_kind=JsonNoop`
+    - `2026-04-20 01:01:30.406` 的同任务又记录 `parse_kind=JsonTriggered`，并把同一 AACR 会议进行中 + 当日 session 安排包装成新触发
+    - 两轮之间没有看到新的独立事件源，说明系统依旧会把 ongoing event 在后续窗口重新当成新催化送达
+    - `2026-04-19 21:30:39.535` 与 `22:00:23.490` 对应 ASTS heartbeat 都继续是 `parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都围绕同一 `BlueBird 7` 旧事件，只是换了近似措辞，没有新增独立事件源
+    - `2026-04-19 22:00:24.025` 的 `RKLB异动监控` 最新也落成 `parse_kind=JsonTriggered`，直接把 `2026-04-16` 完成的 Mynaric 收购重新当成已触发提醒送达
+    - 这说明最近一小时的重复提醒已不再只局限于 ASTS；旧事件在 ASTS 与 RKLB 两条 heartbeat 上都仍会被重新包装为当前窗口的新触发
+    - 2026-04-19 20:31-21:02 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3091`，`executed_at=2026-04-19T20:31:19.466805+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3105`，`executed_at=2026-04-19T21:02:09.819339+08:00`，仅过约半小时又再次 `completed + sent + delivered=1`
+      - 两条 `response_preview` 仍围绕同一 `BlueBird 7` 旧事件送达，没有看到新的独立公告、额外轨道结果或新的价格阈值跨越
+      - 这说明最新窗口里 ASTS 仍在跨半小时轮询重复送达同一催化，而不是稳定记住“这条旧事件已提醒过”
+    - 同一 `20:31 -> 21:02` 窗口里，`job_name=TEM大事件心跳监控` 从 `run_id=3093`（`20:31:34`，`noop + skipped_noop`）到 `run_id=3103`（`21:01:31`，仍是 `noop + skipped_noop`）
+      - 虽然 TEM 这轮没有再次送达，但结合前一小时 `19:31 -> 20:01` 里同一事件曾从 `noop` 摇摆回 `triggered` 可见，当前公共去重仍处于抖动态，而不是稳定收口
+  - `data/runtime/logs/web.log`
+    - `2026-04-19 20:31` 与 `21:02` 对应 ASTS heartbeat 都继续是 `parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都围绕同一 `BlueBird 7` 旧事件，只是对同一事实换了近似措辞，没有新增独立事件源
+    - 这说明最新窗口里“旧事件跨窗口重复送达”的主缺陷仍在持续，只是本轮再次集中体现在 ASTS 上
+    - 2026-04-19 19:31-20:01 最近一小时最新样本：
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=3073`，`executed_at=2026-04-19T19:31:37.543166+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=3081`，`executed_at=2026-04-19T20:01:28.432016+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - 两轮之间没有新的独立公告、额外价格阈值跨越或新的会议节点；系统只是把同一 `AACR 2026（4月17日-22日）进行中` 事件从上一轮静默抑制后又重新识别成 `triggered`
+      - 这说明“短暂停发一轮后再次重报同一持续性事件”的抖动态在最近一小时仍持续存在
+    - 同一 `20:01` 批次里，`job_name=ASTS 重大异动心跳监控` 的 `run_id=3083` 仍再次 `completed + sent + delivered=1`
+      - 结合 `19:31` 的 `run_id=3070`（同任务为 `noop + skipped_noop`）可见，ASTS 旧事件依旧在“停发一轮后又重新触发”之间摇摆，而不是稳定记住“这条旧事件已提醒过”
+    - 2026-04-19 18:31-19:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=3053`，`executed_at=2026-04-19T18:31:22.747721+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3063`，`executed_at=2026-04-19T19:01:27.302512+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - 两条 `response_preview` 仍围绕同一 `BlueBird 7` 事件送达，只是把措辞从“计划于今日发射”改写成“发射已完成”，没有看到新的独立公告、轨道结果或价格阈值跨越
+      - 这说明 ASTS 旧事件在最近一小时仍会跨相邻窗口重复送达，而且重复提醒时还会顺带重写同一事实的时态
+    - 2026-04-19 17:30-18:00 最近一小时最新样本：
+      - `job_name=TEM大事件心跳监控`
+      - `run_id=3031`，`executed_at=2026-04-19T17:30:26.463533+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=3042`，`executed_at=2026-04-19T18:00:35.902350+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - 两条 `response_preview` 都围绕同一 `AACR Annual Meeting 2026` 进行中事件与既有合作新闻触发，没有看到新的论文发布时间点、额外价格阈值跨越或新的独立公司公告
+      - 这说明“跨窗口重复提醒旧事件”并不只发生在 ASTS 发射场景，最新窗口已经扩散到 TEM 的持续性会议事件
+    - 同一 `18:00` 窗口里，`job_name=ASTS 重大异动心跳监控` 的 `run_id=3043` 仍继续 `completed + sent + delivered=1`
+    - 结合 `17:30` 的 `run_id=3033`（同任务为 `noop + skipped_noop`）可见，系统仍会在“抑制一轮后又重新触发”之间摇摆，而不是稳定记住“这条旧事件已经提醒过”
+  - `data/sessions.sqlite3` -> `cron_job_runs`
+    - 2026-04-19 14:30-15:00 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=2973`，`executed_at=2026-04-19T14:30:40.993802+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=2983`，`executed_at=2026-04-19T15:01:04.584892+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - 两条 `response_preview` 仍围绕同一 `BlueBird 7` 事件送达；`14:30` 还在说“今日发射窗口日”，`15:00` 又把同一旧事件升级成“已成功发射”
+      - 在没有看到新的用户配置变化、任务重建或新的独立事件源的前提下，系统仍在相邻半小时窗口继续重发同一 ASTS 催化
+    - 2026-04-19 11:30-12:00 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=2912`，`executed_at=2026-04-19T11:30:39.186453+08:00`，`execution_status=noop`，`message_send_status=skipped_noop`
+      - `run_id=2921`，`executed_at=2026-04-19T12:00:32.206049+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `11:30` 窗口虽然短暂没有再发，但 `12:00` 又重新围绕同一 `BlueBird 7` 事件送达提醒，期间仍没有看到新的轨道结果、公司公告或价格阈值跨越
+      - 这说明系统不是稳定做到“首报后抑制重复”，而是在相邻窗口之间发生不稳定抖动：旧事件可能暂时停发一轮，随后又被重新识别成新触发
+    - 2026-04-19 11:01 最近一小时最新样本：
+      - `job_name=ASTS 重大异动心跳监控`
+      - `run_id=2892`，`executed_at=2026-04-19T10:30:52.492153+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - `run_id=2899`，`executed_at=2026-04-19T11:00:28.147806+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+      - 两条 `response_preview` 继续围绕同一 `BlueBird 7` 发射事件送达，但没有看到新的轨道结果、公司公告、价格阈值跨越或用户配置变化
+      - `10:30` 样本直接写成“`BlueBird 7 已于今日成功发射`”，`11:00` 样本又回落成“`今日发射 / 计划于 ... 发射升空`”；在同一旧事件被反复重发的同时，事件状态表述还出现前后摇摆
+    - `job_name=ASTS 重大异动心跳监控`
+    - `run_id=2848`，`executed_at=2026-04-19T08:30:40.964355+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+    - `run_id=2860`，`executed_at=2026-04-19T09:00:41.408145+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+    - `run_id=2869`，`executed_at=2026-04-19T09:30:17.898274+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+    - `run_id=2882`，`executed_at=2026-04-19T10:00:30.707019+08:00`，`execution_status=completed`，`message_send_status=sent`，`delivered=1`
+    - 4 条 `response_preview` 都围绕同一事实展开：`BlueBird 7` 将于 `2026-04-19` 发射 / 发射任务已确认，价格信息也保持同一组 `ASTS $85.53`、`前收 $90.94`、`-5.95%` 附近数据
+    - 这组样本没有看到新的发射结果、轨道状态、公司公告或盘中阈值变化，却在半小时轮询里连续 4 次送达
+  - `data/runtime/logs/web.log`
+    - `2026-04-19 20:01:26.772` 记录 `job=TEM大事件心跳监控`、`parse_kind=JsonTriggered`
+    - 最新 `deliver_preview` 仍围绕同一 `AACR 2026 Annual Meeting（4月17日-22日）正在进行` 与既有 `Predicta / Gilead` 合作事实展开，没有看到新的会议里程碑或新增独立事件源
+    - 结合 `19:31:37.542` 同任务仍是 `parse_kind=JsonNoop` 可见，系统并不是基于新增事实触发，而是在相邻窗口之间对同一持续性事件反复切换 `noop/triggered`
+    - `2026-04-19 20:01:32.529` 继续记录 `job=ASTS 重大异动心跳监控`、`parse_kind=JsonTriggered`
+    - 最新 `deliver_preview` 仍围绕同一 `BlueBird 7` 事件送达，只是把措辞改成“已于北京时间2026年4月19日成功发射升空”；与 `19:31` 的 `noop` 相比并没有新增独立事件源
+    - 这说明最新窗口里 ASTS 与 TEM 两条链路都继续呈现“同一旧事件停发一轮后又重新重报”的重复提醒形态
+    - `2026-04-19 17:30:24.785` 与 `18:00:34.757` 连续记录 `job=TEM大事件心跳监控`、`parse_kind=JsonTriggered`
+    - 两轮 `deliver_preview` 都围绕同一 `AACR Annual Meeting 2026（4月17-22日）进行中` 与既有 `Predicta / Gilead` 合作事实展开，只是把措辞从“会议携 31 篇摘要亮相”改写成“会议进行中、数据陆续发布”
+    - 在没有新进展的前提下连续两轮对外触发，说明当前缺少“ongoing event 已提醒过”的抑制逻辑
+    - `2026-04-19 15:01:03.458` 继续记录 `job=ASTS 重大异动心跳监控`、`parse_kind=JsonTriggered`
+    - 最新 `deliver_preview` 仍围绕同一 `BlueBird 7` 事件送达，且与 `14:30` 样本相比并没有新增独立事件源，只是把状态措辞又改写了一次
+    - 这说明系统不仅没有稳定去重，还会在重复提醒时继续重写同一事件的时态表述
+    - `2026-04-19 12:00:29.465` 继续记录 `job=ASTS 重大异动心跳监控`、`parse_kind=JsonTriggered`
+    - 最新 `deliver_preview` 仍写成 `BlueBird 7 已按计划于今日（2026-04-19）从肯尼迪航天中心发射`
+    - 结合 `11:30` 窗口的 `noop` 可见，系统对同一旧事件并没有稳定去重，而是在“抑制一轮后又重报”之间摇摆
+    - `2026-04-19 10:30:52.491` 与 `11:00:26.504` 继续记录 `job=ASTS 重大异动心跳监控`、`parse_kind=JsonTriggered`
+    - `10:30` 的 `deliver_preview` 已经把同一事件写成“`BlueBird 7 已于今日成功发射`”，`11:00` 的 `deliver_preview` 又变成“`BlueBird 7 卫星今日（2026-04-19）... 计划于 ... 发射升空``
+    - 这说明系统不只是跨窗口重复提醒同一催化，还会在重复提醒中对同一事件给出互相冲突的状态措辞，进一步放大噪音
+    - `2026-04-19 08:30:40.963`、`09:00:39.722`、`09:30:15.942`、`10:00:28.228` 都记录 `job=ASTS 重大异动心跳监控`、`parse_kind=JsonTriggered`
+    - 四个窗口的 `deliver_preview` 都围绕同一 `BlueBird 7` 发射计划触发，没有体现“仅首报一次”或“有新进展才再次提醒”的去重判断
+    - `09:00` 与 `10:00` 窗口的 `raw_preview` 还直接写出“计划于今天（4月19日）发射”“发射任务已确认”，说明模型是在重复消费同一事件，而不是捕获了新的结果状态
+  - 相关已有缺陷：
+    - [`feishu_scheduler_duplicate_delivery.md`](./feishu_scheduler_duplicate_delivery.md) 已修复的是“同一调度窗口被重复触发/重复发送”的幂等问题；本次样本是跨多个半小时窗口对同一旧事件持续重发，属于不同根因
+
+## 端到端链路
+
+1. Heartbeat 任务在 `08:30` 首次识别到 `BlueBird 7` 发射计划，正常命中 `triggered` 分支并向用户发送提醒。
+2. 到 `09:00`、`09:30`、`10:00` 的后续轮询窗口，任务再次读取到同一条“今日发射”的旧事实。
+3. 当前链路没有判断“这条事件是否已经提醒过”或“这次是否存在新增增量事实”，于是继续把同一催化当作新的 `triggered` 结果。
+4. 用户在没有新增信息的情况下，会每 30 分钟收到一次相似的 ASTS 提醒。
+5. 最近一小时同类根因已扩散到 `TEM大事件心跳监控`：对“会议进行中”这种持续性事件也会在相邻窗口重复送达，说明问题是 heartbeat 的通用增量检测缺口，而不是 ASTS 单任务特例。
+
+## 期望效果
+
+- Heartbeat 对已触发事件应具备“首报一次”或“仅在新增增量出现时再报”的抑制逻辑。
+- 如果只是同一条发射计划在后续轮询里继续存在，而没有新增结果、延期、失败、完成或价格阈值变化，不应重复推送。
+- 历史投递去重应覆盖“跨窗口的同一事实重复提醒”，而不只覆盖同一调度窗口内的重复发送。
+
+## 当前实现效果
+
+- 到 `2026-04-23 04:31 -> 05:00` 最新窗口，`持仓重大事件心跳检测` 在连续多轮 `noop` 后又把 `01:30` 已送达的 ASTS/FCC/BlueBird 旧事件重新投递为 `completed + sent + delivered=1`；`05:00` 才再次依赖上一轮投递记忆转回 `noop`。这说明当前去重仍只围绕最近一次成功投递滚动，不能稳定保存“该事实已提醒过”的事件级状态。
+- 到 `2026-04-23 01:30` 最新窗口，新建的 `持仓重大事件心跳检测` 首轮仍把用户刚刚明确表示“太晚、已从富途知道”的 ASTS/FCC/BlueBird 旧信息投递为 `completed + sent + delivered=1`；`02:00` 才基于上一轮投递记忆转为 `noop`，说明新任务初始化时没有把当前会话里的“已知事件/不要重复普通新闻”作为去重基线。
+- 到 `2026-04-22 10:02` 最新窗口，`ASTS 重大异动心跳监控` 在 `07:01` 已送达同一 `BlueBird 7` 失败事件、随后多轮 `noop` 后，又把同一旧事件加上法律调查和盘后报价重新落成 `completed + sent + delivered=1`；这证明去重仍依赖模型临场判断，不能稳定记住“该事件已经提醒过”。
+- 到 `2026-04-21 19:00 -> 20:00` 最新窗口，`ASTS 重大异动心跳监控` 仍在继续把同一 `BlueBird 7` 低轨 / 卫星损失旧事件当成新提醒送达；两轮之间没有新的轨道修正、官方新增公告或价格阈值跨越，只是继续更新检查时间和报价口径。
+- 到 `2026-04-21 15:00 -> 16:00` 的最新窗口，`ASTS 重大异动心跳监控` 在 `15:00` 与 `15:32` 继续把同一 `BlueBird 7` 低轨 / 卫星损失旧事件送达，`16:00` 又因 MiniMax 传输失败跳过；这说明系统仍没有稳定记录“该催化已提醒过”，只是继续在重复提醒、临场 noop 与执行失败之间摇摆。
+- 到 `2026-04-21 14:30 -> 15:00` 的最新窗口，`ASTS 重大异动心跳监控` 又连续两轮把同一 `BlueBird 7` 低轨 / 卫星损失旧事件送达；这说明 `13:30/14:01` 的 `noop` 只是短暂摇摆，跨窗口已提醒事件状态仍未稳定形成。
+- 到 `2026-04-21 13:01 -> 14:01` 的最新窗口，`ASTS 重大异动心跳监控` 仍在 `13:01` 把同一 `BlueBird 7` 低轨 / 卫星损失旧事件送达一次；`13:30` 与 `14:01` 虽暂时转为 `noop`，但 `raw_preview` 继续围绕同一旧事实判断，说明系统仍没有稳定的跨窗口已提醒事件状态，只是依赖模型本轮是否决定触发。
+- 到 `2026-04-20 21:30 -> 22:00` 的最新窗口，`ASTS 重大异动心跳监控` 仍在继续把同一 `BlueBird 7` 低轨旧事件当成新提醒送达；两轮之间没有新的官方轨道修正、额外独立公告或新的价格阈值跨越，只是把盘中价格与跌幅更新到了新的时间点。
+- 到 `2026-04-20 18:00 -> 19:00` 的最新窗口，`ASTS 重大异动心跳监控` 仍在继续把同一 `BlueBird 7` 低轨旧事件当成新提醒送达；两轮之间没有新的轨道修正、官方新增公告或价格阈值跨越，只是把文案从“发射异常”继续改写成“发射失败”。
+- 到 `2026-04-20 08:31 -> 09:01` 的最新窗口，这条缺陷仍在活跃：
+  - `ASTS` 在 `08:31` 与 `09:01` 连续两轮都再次围绕同一 `BlueBird 7` 低轨事件送达
+  - `TEM` 在 `08:31` 先被压成 `noop`，`09:01` 又围绕同一 `AACR 2026 + Gilead/Predicta` 组合事实回摆成 `triggered + sent`
+  - 两条链路之间都没有新的独立公告、轨道修正、价格阈值跨越或新的会议节点
+- 到 `2026-04-20 05:01 -> 06:01` 的最新窗口，`ASTS 重大异动心跳监控` 继续先在 `05:01`、`05:31` 两轮重复送达同一 `BlueBird 7` 旧事件，随后 `06:01` 又退化成 `已达最大迭代次数 6` 的执行失败；说明“旧事件重复消费”不仅没被抑制，反而还在放大后续窗口的失败风险。
+- 到 `2026-04-20 04:31 -> 05:01` 的最新窗口，这条缺陷仍在活跃扩散：
+  - `ASTS` 在 `04:31` 与 `05:01` 连续两轮都再次围绕同一 `BlueBird 7` 低轨事件送达
+  - `TEM` 在 `04:31` 先被压成 `noop`，`05:01` 又围绕同一 `AACR 2026` 进行中事件回摆成 `triggered + sent`
+  - 两条链路之间都没有新的独立公告、额外价格阈值跨越或新的公司级催化落地
+- 到 `2026-04-20 03:31 -> 04:01` 的最新窗口，`ASTS 重大异动心跳监控` 继续证明这条缺陷仍在活跃：
+  - `03:31` 与 `04:01` 两轮都直接 `completed + sent`
+  - 两轮正文都围绕同一 `BlueBird 7` 低轨事件，没有新的独立公告、轨道修正或价格阈值跨越
+  - 说明问题已经不只是“先 `noop` 一轮再重报”，而是即便上一轮已经刚发过，下一轮仍会继续把同一旧事件当成新的 `triggered`
+- 到 `2026-04-20 02:31 -> 03:01` 的最新窗口，`ASTS 重大异动心跳监控` 继续证明这条缺陷仍在活跃：
+  - `02:31` 同一 `BlueBird 7` 事件先被压成 `noop`
+  - `03:01` 又围绕“4月19日发射、轨道低于计划”回摆成 `triggered + sent`
+  - 两轮之间没有新的独立公告、轨道修正、价格阈值跨越或新的公司级催化落地
+- 到 `2026-04-20 00:31 -> 01:01` 的最新窗口，`TEM大事件心跳监控` 继续证明这不是 ASTS 特例：
+  - `00:31` 同一 AACR 会议事件先被压成 `noop`
+  - `01:01` 又因同一会议进行中 + 当日 session 安排回摆成 `triggered + sent`
+  - 两轮之间没有新的独立公告、额外价格阈值跨越或新的公司级催化落地
+- `ASTS 重大异动心跳监控` 在 `08:30 -> 15:00` 的多个连续窗口里，对同一 `BlueBird 7` 发射事件持续重复送达提醒。
+- 到 `11:30 -> 15:00` 窗口，这种重复触发已经演变成“短暂停发一轮又重新触发，并反复改写同一事实”的形态：
+  - `11:30` 被记成 `noop + skipped_noop`
+  - `12:00` 又重新送达同一 `BlueBird 7` 旧事件
+  - `14:30` 刚提醒“今日发射”
+  - `15:00` 又再次送达同一旧事件，只是把措辞改成“已成功发射”
+- 这说明系统并不是稳定地“只首报一次”，而是会在不同窗口间对同一旧事实反复切换 `noop/triggered` 判定。
+- 这些提醒的核心事实没有本质变化，都是围绕“今日发射/发射任务已确认”展开，只是措辞略有变化。
+- 最新两次重复提醒之间，事件状态措辞还出现了“`已成功发射`”与“`计划于今日发射`”的前后摇摆，说明系统在重报同一旧事件时还会放大事实表达的不稳定性。
+- 同期价格字段也基本保持同一组数字，说明不是因为价格阈值新增触发，而是重复消费同一旧事件。
+- `17:30 -> 18:00` 的最新窗口进一步说明，这条根因已经不只影响 ASTS：`TEM大事件心跳监控` 也会对同一场 `AACR` 进行中事件连续两轮送达，只是改写摘要措辞而没有新增独立触发事实。
+- `18:31 -> 19:01` 的更新窗口则确认 ASTS 旧事件仍在持续重复：同一 `BlueBird 7` 事件在半小时内再次送达两轮，只是从“今日发射窗口”改写成“已完成”。
+- `19:31 -> 20:01` 的最新窗口说明，这种重复并不会稳定止血，而是会在 `noop` 与 `triggered` 之间来回摇摆：
+  - `TEM大事件心跳监控` 在 `19:31` 先回落成 `noop`
+  - `20:01` 又围绕同一 `AACR 进行中` 事件重新送达
+  - `ASTS 重大异动心跳监控` 也在 `19:31` 短暂停发后，于 `20:01` 再次送达同一 `BlueBird 7` 旧事件
+- `21:30 -> 22:00` 的最新窗口进一步说明，问题已经同时覆盖“同一事件连续半小时重报”和“旧事件在多轮 `noop/failed` 后重新触发”两种形态：
+  - `ASTS` 在 `21:30` 与 `22:00` 连续两轮又重报同一 `BlueBird 7` 旧事件
+  - `RKLB异动监控` 则把 `2026-04-16` 已完成的 Mynaric 收购在 `22:00` 重新当成当前新提醒送达
+- 这与已修复的“同一窗口重复投递”不同；当前是任务本身每次轮询都会重新把旧事件当成新触发。
+
+## 用户影响
+
+- 这是质量与业务语义缺陷。Heartbeat 主功能仍可运行，用户也确实收到了提醒。
+- 但同一催化在无新增进展时被反复推送，会制造噪音并削弱提醒系统的可信度，用户难以分辨“真正的新进展”与“重复播报”。
+- 之所以定级为 `P3`，是因为它没有造成漏报、错投、系统失败或数据错误；当前主要伤害是提醒语义失真与消息噪音增加，而非主链路不可用。
+
+## 根因判断
+
+- Heartbeat 触发链路目前看起来只判断“当前是否满足触发条件”，没有持久化“这条触发事实是否已在近几轮送达过”。
+- 对事件型 heartbeat，系统缺少“增量检测”能力，无法区分“旧事件仍然存在”与“出现了新的事件进展”。
+- 对“会议进行中”“发射窗口日”这类持续型条件，系统也没有稳定的去重键或状态机，导致同一事实会随着措辞改写被反复当成新触发。
+- 已修复的发送幂等只覆盖同一调度窗口内的重复发送，不能抑制跨窗口的同事实重报。
+
+## 下一步建议
+
+- 为 heartbeat 的 `triggered` 分支补充最近一次已发送事件摘要或事件哈希，避免相同事件在短时间窗口内重复推送。
+- 对事件型任务增加“新增进展”判定，例如只有当事件状态从“计划中”变为“已发射/延期/失败”或出现新的公告时间点时才再次提醒。
+- 在回归样本里补一条“同一事件跨四个轮询窗口重复出现”的测试，验证不会因旧事实常驻搜索结果而持续重发。

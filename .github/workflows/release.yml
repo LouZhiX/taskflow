@@ -1,0 +1,266 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  ensure-release:
+    name: ensure-release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bash scripts/prepare_release_notes.sh "${GITHUB_REF_NAME}" dist/release-notes.md
+
+      - name: Ensure GitHub release exists
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes-file dist/release-notes.md
+            exit 0
+          fi
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file dist/release-notes.md
+
+  build-and-release:
+    name: build-and-release (${{ matrix.os }}, ${{ matrix.target }})
+    needs: ensure-release
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-14
+            target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Linux build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install web dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+
+      - name: Build web assets
+        shell: bash
+        run: bun run build:web
+
+      - name: Add target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+          cache-targets: "true"
+          cache-workspace-crates: "true"
+          save-if: "false"
+
+      - name: Build release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --target "${{ matrix.target }}" \
+            --package hone-cli \
+            --package hone-console-page \
+            --package hone-imessage \
+            --package hone-telegram \
+            --package hone-discord \
+            --package hone-feishu \
+            --package hone-mcp
+
+      - name: Package binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_NAME="honeclaw-${{ github.ref_name }}-${{ matrix.target }}"
+          BIN_DIR="target/${{ matrix.target }}/release"
+          PKG_DIR="dist/${PKG_NAME}"
+          mkdir -p "${PKG_DIR}/bin" "${PKG_DIR}/share/honeclaw"
+          for bin in hone-cli hone-console-page hone-imessage hone-telegram hone-discord hone-feishu hone-mcp; do
+            if [ -f "${BIN_DIR}/${bin}" ]; then
+              cp "${BIN_DIR}/${bin}" "${PKG_DIR}/bin/"
+            fi
+          done
+          cp README.md "${PKG_DIR}/share/honeclaw/"
+          cp LICENSE "${PKG_DIR}/share/honeclaw/"
+          cp CONTRIBUTING.md "${PKG_DIR}/share/honeclaw/"
+          cp SECURITY.md "${PKG_DIR}/share/honeclaw/"
+          cp CODE_OF_CONDUCT.md "${PKG_DIR}/share/honeclaw/"
+          cp config.example.yaml "${PKG_DIR}/share/honeclaw/"
+          cp soul.md "${PKG_DIR}/share/honeclaw/"
+          cp -R skills "${PKG_DIR}/share/honeclaw/skills"
+          cp -R packages/app/dist "${PKG_DIR}/share/honeclaw/web"
+
+          case "${{ matrix.target }}" in
+            aarch64-apple-darwin) ASSET_NAME="honeclaw-darwin-aarch64.tar.gz" ;;
+            x86_64-apple-darwin) ASSET_NAME="honeclaw-darwin-x86_64.tar.gz" ;;
+            x86_64-unknown-linux-gnu) ASSET_NAME="honeclaw-linux-x86_64.tar.gz" ;;
+            *)
+              echo "unsupported release asset target: ${{ matrix.target }}" >&2
+              exit 1
+              ;;
+          esac
+
+          tar -czf "dist/${ASSET_NAME}" -C dist "${PKG_NAME}"
+
+      - name: Show sccache stats
+        if: always()
+        shell: bash
+        run: ${SCCACHE_PATH} --show-stats || true
+
+      - name: Upload release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" dist/*.tar.gz \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
+
+  publish-homebrew-formula:
+    name: publish-homebrew-formula
+    needs: build-and-release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Checkout Homebrew tap
+        uses: actions/checkout@v5
+        with:
+          repository: B-M-Capital-Research/homebrew-honeclaw
+          ref: main
+          path: homebrew-tap
+          fetch-depth: 0
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - name: Download release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --dir dist \
+            --pattern 'honeclaw-*.tar.gz'
+
+      - name: Generate checksums and Homebrew formula
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          darwin_aarch64_sha="$(shasum -a 256 dist/honeclaw-darwin-aarch64.tar.gz | awk '{print $1}')"
+          darwin_x86_64_sha="$(shasum -a 256 dist/honeclaw-darwin-x86_64.tar.gz | awk '{print $1}')"
+          linux_x86_64_sha="$(shasum -a 256 dist/honeclaw-linux-x86_64.tar.gz | awk '{print $1}')"
+
+          cat > dist/SHASUMS256.txt <<EOF
+          ${darwin_aarch64_sha}  honeclaw-darwin-aarch64.tar.gz
+          ${darwin_x86_64_sha}  honeclaw-darwin-x86_64.tar.gz
+          ${linux_x86_64_sha}  honeclaw-linux-x86_64.tar.gz
+          EOF
+
+          bash scripts/update_homebrew_formula.sh \
+            --version "${GITHUB_REF_NAME#v}" \
+            --darwin-aarch64-sha "${darwin_aarch64_sha}" \
+            --darwin-x86_64-sha "${darwin_x86_64_sha}" \
+            --linux-x86_64-sha "${linux_x86_64_sha}" \
+            --output "${GITHUB_WORKSPACE}/homebrew-tap/Formula/honeclaw.rb"
+
+      - name: Validate Homebrew formula
+        shell: bash
+        run: ruby -c homebrew-tap/Formula/honeclaw.rb
+
+      - name: Upload checksum asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" dist/SHASUMS256.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
+
+      - name: Commit updated Homebrew formula
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd homebrew-tap
+
+          if git diff --quiet -- Formula/honeclaw.rb; then
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/honeclaw.rb
+          git commit -m "chore: update Honeclaw formula for ${GITHUB_REF_NAME}"
+          git push origin HEAD:main

@@ -1,130 +1,49 @@
-# Contributing to Dagu
+# 贡献指南
 
-Thank you for considering to help improve Dagu! We welcome contributions from anyone on the internet.
+感谢你愿意参与这个项目。
 
-## Quick Start
+## 开始前
 
-- Browse [`good first issue`](https://github.com/dagu-org/dagu/labels/good%20first%20issue) or [`help wanted`](https://github.com/dagu-org/dagu/labels/help%20wanted) labels and comment to claim.
-- Join the [Discord server](https://discord.gg/gpahPUjGRk) for questions or to share progress.
+- 安装 Rust 1.87 或更高版本
+- 安装 Bun 1.3 或更高版本
+- 先复制 `config.example.yaml` 再创建本地配置
+- 不要提交任何真实 token、secret、cookie、session、SQLite 数据库或运行时日志
 
-## Getting Started
+## 建议流程
 
-- Fork the repository and clone it locally
-- Look for any issue that interests you
-- Make your changes and test them
-- Ask questions if anything is unclear
+1. 基于主干创建分支
+2. 完成目标变更
+3. 跑完必要验证
+4. 提交 PR 并说明影响面
 
-## How to Contribute
+## 推荐验证
 
-We welcome contributions of all kinds, including:
+- `bash scripts/ci/check_fmt_changed.sh`
+- `cargo check --workspace --all-targets --exclude hone-desktop`
+- `cargo test --workspace --all-targets --exclude hone-desktop`
+- `bun run test:web`
+- `bash tests/regression/run_ci.sh`
 
-- Help other users by answering questions and providing support
-- Suggest new features or improvements
-- Improve documentation and examples, or provide use cases
-- Refactor code for better readability and maintainability
-- Fix bugs or add missing tests
-- Add new features based on issue discussions
-- Review and provide feedback on PRs
+如果变更影响桌面端、渠道运行时或外部集成，再补充对应的专项验证。
 
-## Development
+- `HONE_SKIP_BUNDLED_RESOURCE_CHECK=1 cargo check -p hone-desktop`
+- 真正的桌面打包 / sidecar 资源校验仍通过 `bun run tauri:prep:*` + `bunx tauri build/dev` 路径完成，不放进默认 Rust workspace 检查里
 
-Prerequisites:
+## 测试期望
 
-- [Go (latest stable)](https://go.dev/doc/install)
-- [Node.js](https://nodejs.org/en/download/)
-- [pnpm](https://pnpm.io/installation)
+- 这个仓库采用“分层覆盖”策略：优先保证核心逻辑和关键链路可验证，不追求全仓统一高覆盖率数字
+- 核心 Rust 逻辑优先补单元测试；跨模块关键行为优先补集成测试或 CI-safe 回归脚本
+- 前端优先测试 `packages/app/src/lib` 与状态 / 数据行为，不要求为大量静态页面细节补覆盖率
+- 新功能至少带 1 个自动化测试；bugfix 至少带 1 个回归测试；纯重构如果没有行为变化，可以不新增测试，但不要移除已有测试证明
+- 如果行为依赖外部账号、桌面权限、本机 CLI 或系统状态，请把验证沉淀到 `tests/regression/manual/`，不要让这类依赖阻塞默认 CI
 
-Building frontend assets:
+## 提交建议
 
-```bash
-make ui
-```
+- 优先使用 Conventional Commits 风格的提交信息
+- 单次 PR 只聚焦一类问题
+- 涉及配置文件时，优先更新 `config.example.yaml` 和文档说明
 
-Building binary:
+## 报告问题
 
-```bash
-make bin
-```
-
-## Running Tests
-
-To ensure the integrity of the go code, you can run all Go unit and integration tests.
-
-Run all tests from the project root directory:
-
-```bash
-make lint
-make test
-```
-
-To run tests with code coverage analysis:
-
-```bash
-make test-coverage
-```
-
-
-
-## Frontend
-
-Starting the backend server on port 8080:
-
-```bash
-DAGU_PORT=8080 make
-```
-
-Starting the development server:
-
-```bash
-cd ui
-pnpm install
-pnpm dev
-```
-
-Navigate to [http://localhost:8081](http://localhost:8081) to view hot-reloading frontend.
-
-### Code Standards
-
-- Write unit tests for any new functionality
-- Aim for good test coverage on new code
-- Test error conditions and edge cases
-
-### Pull Requests
-
-Before submitting:
-
-- [ ] Tests pass (`make test`)
-- [ ] Linter passes (`make lint`)
-- [ ] New code includes tests
-- [ ] Documentation updated if applicable
-- [ ] Commit messages following the [Go Commit Message Guidelines](https://go.dev/wiki/CommitMessage)
-
-### Review Process
-
-- All PRs are reviewed by [maintainers](https://github.com/dagu-org/dagu/graphs/contributors).
-- Community members are encouraged to review and provide feedback.
-
-## Issues
-
-### Bug Reports
-
-When reporting bugs, please include:
-
-- Operating system and version
-- Steps to reproduce the issue (example DAG yaml is very helpful)
-- Expected behavior
-- Actual behavior
-- Relevant logs or error messages
-
-### Feature Requests
-
-When requesting features, please describe:
-
-- Clearly describe the feature and its use case
-- Explain why it would be valuable
-- Consider backward compatibility
-- Provide examples if possible
-
-## License
-
-By contributing to Dagu, you agree that your contributions will be licensed under the **GNU General Public License v3.0**.
+- 文档问题和一般缺陷可以直接提 Issue
+- 涉及安全问题、密钥泄露或权限绕过，请优先走 `SECURITY.md` 里的私下披露流程

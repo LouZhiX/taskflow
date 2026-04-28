@@ -1,20 +1,30 @@
-# Code of Conduct
+# 行为准则
 
-This project is covered under the [Go Community Code of Conduct](https://golang.org/conduct).
+本项目欢迎理性、专业、友善的协作。
 
-## Summary
-This document summarizes the [Go Community Code of Conduct](https://golang.org/conduct), emphasizing a friendly, safe, and welcoming environment for everyone, regardless of background. It has three primary goals:
+## 我们期望的行为
 
-1. **Establish clear behavioral standards:** Define acceptable behavior for respectful communication.
+- 尊重他人，专注问题本身
+- 讨论代码、数据和方案时保持克制
+- 对不同背景、经验和观点保持包容
+- 发现问题时先描述事实，再讨论改进
 
-2. **Provide a conflict resolution process:** Offer a mechanism for addressing disagreements within the community.
+## 不可接受的行为
 
-3. **Promote inclusivity:** Foster a welcoming environment for people from all backgrounds.
+- 人身攻击、骚扰、威胁或歧视
+- 故意泄露他人隐私、凭证或运行数据
+- 持续打断协作、刷屏、恶意误导
 
-The document stresses the importance of respectful communication, even during disagreements. It outlines "Gopher Values," which include being friendly, patient, thoughtful, respectful, charitable, constructive, and responsible. It discourages disrespectful behavior, offensive comments, and microaggressions.
+## 处理方式
 
-The Code of Conduct itself pledges a harassment-free experience for everyone, regardless of various personal characteristics. It provides examples of acceptable and unacceptable behaviors, placing responsibility on project maintainers to enforce the code. It applies to both project spaces and public spaces when representing the project.
+维护者可以根据情况采取以下措施：
 
-The document encourages direct communication to resolve conflicts but also provides a reporting mechanism (conduct@golang.org) for unresolved or serious violations. Reports are investigated by Project Stewards and a committee, with the reporter's identity protected. Actions taken can range from no action to permanent expulsion.
+- 口头提醒
+- 要求修改或删除相关内容
+- 暂停贡献权限
+- 必要时移除访问权限
 
-This summary is reproduced here for your convenience from the [Go Community Code of Conduct](https://golang.org/conduct). If there is a discrepancy between the two, please let us know or submit a PR to fix it.
+## 联系方式
+
+如果你遇到不适当的行为，请通过仓库维护者或私下披露渠道联系。
+如果公开仓库启用了安全邮箱，也可以走 `SECURITY.md` 中的私下披露流程。

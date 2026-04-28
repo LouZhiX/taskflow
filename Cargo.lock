@@ -2880,7 +2880,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hone-cli"
+name = "kclaw"
 version = "0.4.1"
 dependencies = [
  "async-trait",

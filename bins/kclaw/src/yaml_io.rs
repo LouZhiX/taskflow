@@ -1,6 +1,6 @@
 //! CLI 级别的 YAML / JSON 输出辅助 + 应用 mutations 到 canonical config 的胶水。
 //!
-//! 这里放的是「所有 hone-cli 子命令都可能用到的 IO 片段」,不含业务 logic:
+//! 这里放的是「所有 kclaw 子命令都可能用到的 IO 片段」,不含业务 logic:
 //! - [`apply_message`] —— 把 `ConfigApplyPlan` 翻译成人类可读的反馈文案
 //! - [`apply_mutations_and_generate`] —— apply_config_mutations + 立即重写
 //!   effective-config snapshot,返回带新 revision 的 result

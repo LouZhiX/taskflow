@@ -46,7 +46,7 @@ Last updated: 2026-04-19
   - `memory/src/quota.rs` stores `success_count` / `in_flight` in JSON files by `ActorIdentity` and by Beijing date
 - `bins/`
   - `hone-console-page`: Web console backend, static asset hosting, and API
-  - `hone-cli`: local REPL
+  - `kclaw`: local REPL
   - `hone-mcp`: local stdio MCP server that exposes Hone built-in tools to ACP runners
   - `hone-imessage`, `hone-telegram`, `hone-discord`, `hone-feishu`: channel entrypoints, with shared startup in `hone-channels::bootstrap` and per-channel sibling modules for scheduler / outbound / handlers where the protocol layer needs local ownership
 - `hone-desktop`: Tauri desktop host with a thin `main.rs` façade, command handlers in `commands.rs`, backend / sidecar lifecycle in `sidecar.rs`, sidecar concern modules in `sidecar/{processes,runtime_env,settings}.rs`, tray extension points in `tray.rs`, and the desktop window packaging flow
@@ -77,8 +77,8 @@ Last updated: 2026-04-19
 - Web console frontend: `packages/app/src/app.tsx`
   - 管理端与用户端现在按端口和构建产物分离：管理端默认走 `HONE_WEB_PORT` + `packages/app/dist`，用户端默认走 `HONE_PUBLIC_WEB_PORT` + `packages/app/dist-public`
   - 用户可见的长期研究记忆入口现只保留 `/memory` 下的公司画像视图；KB 页面与知识记忆 tab 已移除
-- CLI: `bins/hone-cli/src/main.rs`
-  - `hone-cli` now has explicit subcommands for `chat`, `config`, `configure`, `models`, `channels`, `status`, `doctor`, and `start`; no-subcommand mode still drops into the local chat REPL
+- CLI: `bins/kclaw/src/main.rs`
+  - `kclaw` now has explicit subcommands for `chat`, `config`, `configure`, `models`, `channels`, `status`, `doctor`, and `start`; no-subcommand mode still drops into the local chat REPL
 - Channel runtime export: `crates/hone-channels/src/lib.rs`
 - Shared channel bootstrap: `crates/hone-channels/src/bootstrap.rs`
 - `AgentSession` abstraction: `crates/hone-channels/src/agent_session.rs`
@@ -116,7 +116,7 @@ Last updated: 2026-04-19
 - Discord outbound text/image interleave handling: `bins/hone-discord/src/utils.rs`
 - Settings page pure state helpers: `packages/app/src/pages/settings-model.ts`
 - Config sample: `config.example.yaml`
-- GitHub install script: `scripts/install_hone_cli.sh`
+- GitHub install script: `scripts/install_kclaw.sh`
 
 ## Main Flow
 
@@ -151,15 +151,15 @@ Last updated: 2026-04-19
 - Desktop sidecars are prepared by `scripts/prepare_tauri_sidecar.mjs`, which detects the target triple, builds the supported channel bins plus `hone-mcp`, resolves/bundles macOS `opencode`, copies them into `bins/hone-desktop/binaries/`, and writes `bins/hone-desktop/tauri.generated.conf.json` for `bunx tauri dev/build`
 - The same script also supports target-override / skip-build self-checks, so macOS packaging expectations can be verified by regenerating config for `*-apple-darwin` without requiring a full build
 - Root `make_dmg_release.sh` is the macOS release entrypoint: it prepares bundled binaries for `aarch64-apple-darwin` and `x86_64-apple-darwin`, runs `tauri build --target`, and collects DMGs into `dist/dmg/`
-- Tag release workflow emits installable CLI bundles (`honeclaw-darwin-aarch64.tar.gz`, `honeclaw-darwin-x86_64.tar.gz`, `honeclaw-linux-x86_64.tar.gz`) containing `hone-cli`, runtime binaries, built Web assets, `skills/`, `config.example.yaml`, and `soul.md`; it also requires a checked-in user-facing release note at `docs/releases/vX.Y.Z.md` instead of relying on GitHub auto-generated notes. `scripts/install_hone_cli.sh` consumes those assets for the `curl | bash` path, prefers installing the wrapper into an already-on-PATH writable user bin directory, and falls back to `~/.local/bin` with an explicit export hint. The same workflow also uploads `SHASUMS256.txt` and pushes the generated `honeclaw.rb` into the dedicated tap repo `B-M-Capital-Research/homebrew-honeclaw` so `brew install B-M-Capital-Research/honeclaw/honeclaw` resolves without a custom remote
+- Tag release workflow emits installable CLI bundles (`honeclaw-darwin-aarch64.tar.gz`, `honeclaw-darwin-x86_64.tar.gz`, `honeclaw-linux-x86_64.tar.gz`) containing `kclaw`, runtime binaries, built Web assets, `skills/`, `config.example.yaml`, and `soul.md`; it also requires a checked-in user-facing release note at `docs/releases/vX.Y.Z.md` instead of relying on GitHub auto-generated notes. `scripts/install_kclaw.sh` consumes those assets for the `curl | bash` path, prefers installing the wrapper into an already-on-PATH writable user bin directory, and falls back to `~/.local/bin` with an explicit export hint. The same workflow also uploads `SHASUMS256.txt` and pushes the generated `honeclaw.rb` into the dedicated tap repo `B-M-Capital-Research/homebrew-honeclaw` so `brew install B-M-Capital-Research/honeclaw/honeclaw` resolves without a custom remote
 - Release-oriented Rust builds are warmed in two layers: `.github/workflows/release-cache-warm.yml` prebuilds the three shipped targets on `main`, `Swatinem/rust-cache` stores dependency/`target` state per release target, and `sccache` stores compiler outputs so tag releases mostly reuse warmed caches instead of compiling cold
 - Windows desktop packaging intentionally excludes `hone-imessage`; macOS packaging keeps it, and runtime support still uses `cfg!(target_os = "macos")` as the source of truth
 - `./launch.sh --desktop` is intentionally single-runtime: it starts Vite + Tauri dev only, and the desktop sidecar is responsible for starting the bundled `hone-console-page` plus enabled channel listeners. Do not start the external backend/channel set in parallel for desktop dev, or logs and incoming updates will split across duplicate processes
 - `./launch.sh --desktop --remote` is the dev mode to use when desktop/UI hot reload should not interrupt long-running backend or channel listeners: the launcher starts the normal external `hone-console-page` + channel set first, writes the desktop backend config to `remote`, and then starts Vite + Tauri dev against that remote base URL
 - `./launch.sh --release` starts a release desktop binary without `tauri dev` hot reload. It is intended for long-running desktop verification when source edits should not automatically restart the desktop host. By default the launcher pins `HONE_DESKTOP_DATA_DIR` to the repo `data/` directory and `HONE_DESKTOP_CONFIG_DIR` to `data/runtime/desktop-config/` so the release desktop instance can reuse project-local runtime data instead of silently drifting to an app-specific config/data root
-- `hone-cli onboard` is the first-install guided setup path for bundled CLI installs and repo-local use: it can detect local `codex` / `codex-acp` / `opencode`, switch to `opencode_acp` without forcing Hone-side provider config, guide channel enablement with mandatory local fields plus prerequisite notes, let the user back out of a mistaken channel enablement by disabling that channel mid-flow, and require an explicit configure-or-skip decision for `FMP` / `Tavily` API keys
-- `hone-cli start` is the runtime-only local launch entry for bundled CLI installs and repo-local use: it loads canonical `config.yaml`, generates `data/runtime/effective-config.yaml`, starts `hone-console-page`, waits for `/api/meta`, then starts enabled channel listeners without going through `launch.sh`
-- `hone-cli cleanup` is the explicit installed-layout teardown helper: it can interactively remove `~/.honeclaw` config, runtime data, and downloaded release bundles before the user runs `brew uninstall honeclaw` or removes the wrapper manually
+- `kclaw onboard` is the first-install guided setup path for bundled CLI installs and repo-local use: it can detect local `codex` / `codex-acp` / `opencode`, switch to `opencode_acp` without forcing Hone-side provider config, guide channel enablement with mandatory local fields plus prerequisite notes, let the user back out of a mistaken channel enablement by disabling that channel mid-flow, and require an explicit configure-or-skip decision for `FMP` / `Tavily` API keys
+- `kclaw start` is the runtime-only local launch entry for bundled CLI installs and repo-local use: it loads canonical `config.yaml`, generates `data/runtime/effective-config.yaml`, starts `hone-console-page`, waits for `/api/meta`, then starts enabled channel listeners without going through `launch.sh`
+- `kclaw cleanup` is the explicit installed-layout teardown helper: it can interactively remove `~/.honeclaw` config, runtime data, and downloaded release bundles before the user runs `brew uninstall honeclaw` or removes the wrapper manually
 - Desktop startup now uses per-process runtime lock files under `data/runtime/locks/` (or the app runtime dir in packaged mode). `hone-desktop` must hold its own lock, each standalone channel/backend binary must hold its own lock, and bundled desktop mode preflights the full `hone-console-page` + enabled-channel set before startup. When the conflict still points at a live matching Hone process, desktop startup now attempts one lock-targeted cleanup by pid and then retries before surfacing the blocking error.
 - The desktop app supports two backend modes:
   - `bundled`: Tauri starts the built-in `hone-console-page` sidecar and points the frontend API at a local loopback address

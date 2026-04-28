@@ -43,7 +43,7 @@
 - `cargo test -p hone-core --lib`：59 passed
 - `cargo fmt --all -- --check`：passed
 - `cargo test -p hone-event-engine --lib`：229 passed, 13 ignored
-- `cargo check --workspace --all-targets --exclude hone-desktop`：passed；`hone-cli` 有与本任务无关的 unused warnings
+- `cargo check --workspace --all-targets --exclude hone-desktop`：passed；`kclaw` 有与本任务无关的 unused warnings
 - `bash tests/regression/run_ci.sh`：passed
 - `cargo test --workspace --all-targets --exclude hone-desktop`：passed；首次和 regression 并行跑时 `hone-channels` 单测 `run_zero_daily_conversation_limit_bypasses_quota` 出现 actor sandbox `os error 22` 抖动，单测重跑和非并行 workspace 重跑均通过
 

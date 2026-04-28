@@ -1,4 +1,4 @@
-//! `hone-cli models set` / `hone-cli channels set` / `hone-cli onboard` 的参数 struct
+//! `kclaw models set` / `kclaw channels set` / `kclaw onboard` 的参数 struct
 //! 以及把它们翻译成 `ConfigMutation` 序列的 pure builder。
 //!
 //! 设计要点：
@@ -17,7 +17,7 @@ use hone_core::config::ConfigMutation;
 use crate::CliChatScope;
 use crate::prompts::normalize_credential_value;
 
-/// `hone-cli channels` 子命令的渠道枚举。
+/// `kclaw channels` 子命令的渠道枚举。
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChannelKind {
     Imessage,
@@ -26,7 +26,7 @@ pub(crate) enum ChannelKind {
     Discord,
 }
 
-/// `hone-cli models set` 的命令行参数。所有字段都是 `Option`,
+/// `kclaw models set` 的命令行参数。所有字段都是 `Option`,
 /// 只有用户显式传 `--xxx` 时才会生成对应的 mutation。
 #[derive(Args, Debug)]
 pub(crate) struct ModelsSetArgs {
@@ -72,7 +72,7 @@ pub(crate) struct ModelsSetArgs {
     pub answer_max_tool_calls: Option<u32>,
 }
 
-/// `hone-cli channels set <channel>` 的命令行参数。字段的语义依赖 `channel`
+/// `kclaw channels set <channel>` 的命令行参数。字段的语义依赖 `channel`
 /// 的值（iMessage 关心 db_path,Telegram/Discord 关心 bot_token,…）。
 #[derive(Args, Debug)]
 pub(crate) struct ChannelSetArgs {
@@ -95,7 +95,7 @@ pub(crate) struct ChannelSetArgs {
     pub chat_scope: Option<CliChatScope>,
 }
 
-/// `hone-cli channels enable|disable <channel>` 的参数。
+/// `kclaw channels enable|disable <channel>` 的参数。
 #[derive(Args, Debug)]
 pub(crate) struct ChannelToggleArgs {
     pub channel: ChannelKind,

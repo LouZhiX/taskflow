@@ -1,6 +1,6 @@
 //! Agent session 共享的数据类型:Error/Event/Listener/Options/Metadata。
 //!
-//! 这些纯数据结构被外部 binary（hone-cli / hone-telegram / hone-feishu / …）
+//! 这些纯数据结构被外部 binary（kclaw / hone-telegram / hone-feishu / …）
 //! 直接消费,公开路径保持在 `hone_channels::agent_session::*`
 //! （通过 `mod.rs` 的 `pub use` 再导出）。
 

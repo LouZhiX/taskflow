@@ -14,7 +14,7 @@
   - `config.yaml`
 - verification:
   - `cargo test -p hone-event-engine --lib global_digest::`
-  - `cargo build -p hone-event-engine -p hone-core -p hone-cli`
+  - `cargo build -p hone-event-engine -p hone-core -p kclaw`
   - 下次 21:00 推送复核 picks 是否摆脱「4 条全宏观 + 3 条同主题重复」
 
 ## Evidence

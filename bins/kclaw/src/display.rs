@@ -1,4 +1,4 @@
-//! `hone-cli` 所有子命令共用的终端显示 helper。
+//! `kclaw` 所有子命令共用的终端显示 helper。
 //!
 //! 目标:让 onboard / configure 这类多段 TUI 在一屏扫过时能立刻分辨出
 //! 「我现在在第几步、是警告还是成功、哪条是标题哪条是正文」,不靠用户自己
@@ -66,7 +66,7 @@ pub(crate) fn banner(title: &str, subtitle: &str) {
 mod tests {
     //! 这些测试主要用来肉眼验证视觉效果。跑法:
     //! ```sh
-    //! FORCE_COLOR=1 cargo test -p hone-cli display::tests -- --nocapture
+    //! FORCE_COLOR=1 cargo test -p kclaw display::tests -- --nocapture
     //! ```
     //! 在非 tty 下 `console` 会自动退化成明文,ANSI 转义需 `FORCE_COLOR=1` 强制开。
 
@@ -78,7 +78,7 @@ mod tests {
             "Hone onboarding",
             "约 3–5 分钟,Ctrl+C 安全退出:mutation 只在最后一步才写盘。",
         );
-        hint_line("每个环节都可以跳过,之后再通过 `hone-cli onboard` 补配。");
+        hint_line("每个环节都可以跳过,之后再通过 `kclaw onboard` 补配。");
 
         step_header(1, 5, "Runner");
         subsection("Multi-Agent (OpenRouter)");
@@ -90,7 +90,7 @@ mod tests {
         subsection("Feishu prerequisites");
         bullet("需要飞书开放平台应用的 `app_id` 与 `app_secret`。");
         warn_line("Feishu 渠道默认 allow 白名单为空,即所有联系人都能触发 Hone。");
-        hint_line("如需限定,onboard 完成后用 `hone-cli configure --section channels`。");
+        hint_line("如需限定,onboard 完成后用 `kclaw configure --section channels`。");
 
         step_header(3, 5, "Admins");
         hint_line("管理员白名单决定谁能触发 /register-admin /report 等管理指令。");
@@ -106,6 +106,6 @@ mod tests {
         hint_line("canonical config → /Users/you/.honeclaw/config.yaml");
 
         banner("Onboarding complete", "下一步:");
-        bullet("`hone-cli status`   快速查当前配置");
+        bullet("`kclaw status`   快速查当前配置");
     }
 }

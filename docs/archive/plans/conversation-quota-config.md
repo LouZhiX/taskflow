@@ -33,7 +33,7 @@
 - `cargo test -p hone-channels run_success_commits_daily_conversation_quota -- --nocapture`
 - `cargo test -p hone-channels run_rejects_over_daily_limit_without_persisting_user_message -- --nocapture`
 - `cargo test -p hone-channels run_zero_daily_conversation_limit_bypasses_quota -- --nocapture`
-- `cargo run -q -p hone-cli -- config validate`
+- `cargo run -q -p kclaw -- config validate`
 
 ## Documentation Sync
 

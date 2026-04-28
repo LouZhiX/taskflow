@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-INSTALL_SCRIPT="$ROOT_DIR/scripts/install_hone_cli.sh"
+INSTALL_SCRIPT="$ROOT_DIR/scripts/install_kclaw.sh"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/hone-install-path.XXXXXX")"
 TOOLS_DIR="$TMP_ROOT/tools"
 
@@ -40,12 +40,12 @@ BUNDLE_NAME="${ASSET_NAME%.tar.gz}"
 ARCHIVE_PATH="$TMP_ROOT/$ASSET_NAME"
 
 mkdir -p "$TMP_ROOT/$BUNDLE_NAME/bin" "$TMP_ROOT/$BUNDLE_NAME/share/honeclaw"
-cat > "$TMP_ROOT/$BUNDLE_NAME/bin/hone-cli" <<'EOF'
+cat > "$TMP_ROOT/$BUNDLE_NAME/bin/kclaw" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-echo "mock hone-cli $*"
+echo "mock kclaw $*"
 EOF
-chmod +x "$TMP_ROOT/$BUNDLE_NAME/bin/hone-cli"
+chmod +x "$TMP_ROOT/$BUNDLE_NAME/bin/kclaw"
 cat > "$TMP_ROOT/$BUNDLE_NAME/share/honeclaw/config.example.yaml" <<'EOF'
 agent:
   runner: mock
@@ -97,26 +97,26 @@ run_path_hit_case() {
       bash "$INSTALL_SCRIPT"
   )"
 
-  if [[ ! -x "$path_bin/hone-cli" ]]; then
+  if [[ ! -x "$path_bin/kclaw" ]]; then
     echo "[FAIL] installer did not place wrapper into writable PATH dir" >&2
     exit 1
   fi
 
   local resolved
   resolved="$(
-    env HOME="$home_dir" PATH="$TOOLS_DIR:$path_bin:/usr/bin:/bin" bash -c 'command -v hone-cli'
+    env HOME="$home_dir" PATH="$TOOLS_DIR:$path_bin:/usr/bin:/bin" bash -c 'command -v kclaw'
   )"
-  if [[ "$resolved" != "$path_bin/hone-cli" ]]; then
-    echo "[FAIL] command -v hone-cli resolved to unexpected path: $resolved" >&2
+  if [[ "$resolved" != "$path_bin/kclaw" ]]; then
+    echo "[FAIL] command -v kclaw resolved to unexpected path: $resolved" >&2
     exit 1
   fi
 
   local cli_output
   cli_output="$(
-    env HOME="$home_dir" PATH="$TOOLS_DIR:$path_bin:/usr/bin:/bin" hone-cli smoke
+    env HOME="$home_dir" PATH="$TOOLS_DIR:$path_bin:/usr/bin:/bin" kclaw smoke
   )"
-  if [[ "$cli_output" != "mock hone-cli smoke" ]]; then
-    echo "[FAIL] installed wrapper did not launch bundled hone-cli: $cli_output" >&2
+  if [[ "$cli_output" != "mock kclaw smoke" ]]; then
+    echo "[FAIL] installed wrapper did not launch bundled kclaw: $cli_output" >&2
     exit 1
   fi
 
@@ -146,7 +146,7 @@ run_fallback_case() {
       bash "$INSTALL_SCRIPT"
   )"
 
-  local fallback_bin="$home_dir/.local/bin/hone-cli"
+  local fallback_bin="$home_dir/.local/bin/kclaw"
   if [[ ! -x "$fallback_bin" ]]; then
     echo "[FAIL] installer did not fall back to ~/.local/bin" >&2
     exit 1
@@ -174,10 +174,10 @@ run_fallback_case() {
 
   local cli_output
   cli_output="$(
-    env HOME="$home_dir" PATH="$home_dir/.local/bin:$TOOLS_DIR:/usr/bin:/bin" hone-cli smoke
+    env HOME="$home_dir" PATH="$home_dir/.local/bin:$TOOLS_DIR:/usr/bin:/bin" kclaw smoke
   )"
-  if [[ "$cli_output" != "mock hone-cli smoke" ]]; then
-    echo "[FAIL] fallback wrapper did not launch bundled hone-cli: $cli_output" >&2
+  if [[ "$cli_output" != "mock kclaw smoke" ]]; then
+    echo "[FAIL] fallback wrapper did not launch bundled kclaw: $cli_output" >&2
     exit 1
   fi
 }
@@ -189,4 +189,4 @@ mkdir -p "$TMP_ROOT/home-fallback-bash"
 touch "$TMP_ROOT/home-fallback-bash/.bashrc"
 run_fallback_case "/bin/bash" "$TMP_ROOT/home-fallback-bash" "$TMP_ROOT/home-fallback-bash/.bashrc"
 
-echo "[PASS] hone-cli install path resolution regression passed"
+echo "[PASS] kclaw install path resolution regression passed"

@@ -309,11 +309,11 @@
 
 建议新增独立迁移命令，例如：
 
-- `hone-cli migrate sessions-to-sqlite`
+- `kclaw migrate sessions-to-sqlite`
 
 或内部管理命令：
 
-- `hone-cli sessions backfill-sqlite`
+- `kclaw sessions backfill-sqlite`
 
 工具行为建议：
 

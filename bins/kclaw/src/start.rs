@@ -97,7 +97,7 @@ async fn spawn_binary(
     extra_envs: &[(String, String)],
 ) -> Result<Child, String> {
     let path = locate_binary(binary)
-        .ok_or_else(|| format!("找不到 {binary} 二进制；请确认它与 hone-cli 一起安装/构建"))?;
+        .ok_or_else(|| format!("找不到 {binary} 二进制；请确认它与 kclaw 一起安装/构建"))?;
 
     let mut command = Command::new(&path);
     command
@@ -157,7 +157,7 @@ async fn wait_for_any_child_exit(
 fn unexpected_exit_hint(binary: &str) -> Option<&'static str> {
     match binary {
         "hone-discord" => Some(
-            "Discord 子进程异常退出。若日志含“invalid authentication / 4004”，请检查 Discord bot token 是否重复粘贴或已失效；可运行 `hone-cli configure --section channels` 重新配置。",
+            "Discord 子进程异常退出。若日志含“invalid authentication / 4004”，请检查 Discord bot token 是否重复粘贴或已失效；可运行 `kclaw configure --section channels` 重新配置。",
         ),
         _ => None,
     }

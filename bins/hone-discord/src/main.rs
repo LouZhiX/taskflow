@@ -89,7 +89,7 @@ async fn main() {
         if is_discord_invalid_auth_error(&e.to_string()) {
             eprintln!("[ERROR] Discord bot token 认证失败");
             eprintln!("[提示] 请检查是否重复粘贴或 token 已失效");
-            eprintln!("[建议] 运行 `hone-cli configure --section channels` 重新配置");
+            eprintln!("[建议] 运行 `kclaw configure --section channels` 重新配置");
         }
         std::process::exit(1);
     }

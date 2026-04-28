@@ -7,7 +7,7 @@ use hone_channels::prompt::PromptOptions;
 
 pub(crate) async fn run_chat(core: Arc<HoneBotCore>, config_path: &str) -> Result<(), String> {
     hone_core::logging::setup_logging(&core.config.logging);
-    tracing::info!("Hone CLI chat started");
+    tracing::info!("Kclaw chat started");
     core.log_startup_routing("cli", config_path);
     let actor = HoneBotCore::create_actor("cli", "cli_user", None)
         .map_err(|e| format!("cli actor 初始化失败: {e}"))?;

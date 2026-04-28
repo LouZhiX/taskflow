@@ -1,4 +1,4 @@
-//! `hone-cli status` 和 `hone-cli doctor` 的报告数据结构 + 构建逻辑。
+//! `kclaw status` 和 `kclaw doctor` 的报告数据结构 + 构建逻辑。
 //!
 //! 两个子命令共用大量视图：
 //! - `status` 强调「当前配置读起来是怎么样」(models / channels / api_keys / binaries)
@@ -124,7 +124,7 @@ pub(crate) fn binary_check(name: &str, help_arg: &str) -> BinaryStatus {
 }
 
 /// 查 hone 自己发布的 sidecar 二进制(hone-console-page / hone-mcp / 各 channel bin)
-/// 是否位于 `hone-cli` 的 `start::locate_binary` 搜索路径里。
+/// 是否位于 `kclaw` 的 `start::locate_binary` 搜索路径里。
 pub(crate) fn runtime_binary_status(binary: &str) -> BinaryStatus {
     match start::locate_binary(binary) {
         Some(path) => BinaryStatus {
@@ -135,7 +135,7 @@ pub(crate) fn runtime_binary_status(binary: &str) -> BinaryStatus {
         None => BinaryStatus {
             name: binary.to_string(),
             available: false,
-            detail: "未在 hone-cli 附近找到二进制".to_string(),
+            detail: "未在 kclaw 附近找到二进制".to_string(),
         },
     }
 }

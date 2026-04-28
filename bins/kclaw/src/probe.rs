@@ -17,7 +17,7 @@ pub(crate) async fn run_probe(
     args: ProbeArgs,
 ) -> Result<(), String> {
     hone_core::logging::setup_logging(&core.config.logging);
-    tracing::info!("Hone CLI probe started");
+    tracing::info!("Kclaw probe started");
     core.log_startup_routing(&args.channel, config_path);
     let runner_name = core.config.agent.runner.clone();
 

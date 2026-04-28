@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release --target "${{ matrix.target }}" \
-            --package hone-cli \
+            --package kclaw \
             --package hone-console-page \
             --package hone-imessage \
             --package hone-telegram \

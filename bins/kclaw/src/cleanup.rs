@@ -1,6 +1,6 @@
-//! `hone-cli cleanup` 子命令：交互式删除 `~/.honeclaw` 下的配置 / 数据 / 下载包。
+//! `kclaw cleanup` 子命令：交互式删除 `~/.honeclaw` 下的配置 / 数据 / 下载包。
 //!
-//! 布局约定（与 `install_hone_cli.sh` / packaged install 保持一致）：
+//! 布局约定（与 `install_kclaw.sh` / packaged install 保持一致）：
 //! ```text
 //! $HONE_HOME/
 //! ├── config.yaml
@@ -81,7 +81,7 @@ fn cleanup_home_dir(explicit_home: Option<&Path>) -> Result<PathBuf, String> {
     }
     let home = env::var_os("HOME")
         .map(PathBuf::from)
-        .ok_or_else(|| "无法确定 HOME，请传入 `hone-cli cleanup --home <path>`。".to_string())?;
+        .ok_or_else(|| "无法确定 HOME，请传入 `kclaw cleanup --home <path>`。".to_string())?;
     Ok(home.join(".honeclaw"))
 }
 
@@ -119,7 +119,7 @@ fn select_cleanup_targets(
         });
     }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err("`hone-cli cleanup` 在非交互环境下请显式传 `--yes` 或 `--all`。".to_string());
+        return Err("`kclaw cleanup` 在非交互环境下请显式传 `--yes` 或 `--all`。".to_string());
     }
     println!("Cleanup Hone local files");
     println!("  - 默认只清 runtime 数据和已下载 bundle，不会删除用户 config。");
@@ -169,7 +169,7 @@ fn prune_empty_dir(path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// `hone-cli cleanup` 子命令入口。
+/// `kclaw cleanup` 子命令入口。
 pub(crate) fn run_cleanup(args: CleanupArgs) -> Result<(), String> {
     let home_dir = cleanup_home_dir(args.home.as_deref())?;
     let targets = cleanup_targets(&home_dir);

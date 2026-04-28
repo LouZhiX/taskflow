@@ -30,7 +30,7 @@ This page is the practical wiki entry for Honeclaw. It explains the repository l
 Hone is a multi-process local assistant stack:
 
 - `hone-console-page`: local Web backend and static asset server.
-- `hone-cli`: local command-line entrypoint for doctor, onboarding, config, chat, and runtime start.
+- `kclaw`: local command-line entrypoint for doctor, onboarding, config, chat, and runtime start.
 - `hone-mcp`: local MCP server used by ACP runners to expose Hone tools.
 - `hone-desktop`: Tauri desktop host.
 - `hone-imessage`, `hone-discord`, `hone-feishu`, `hone-telegram`: optional channel listeners.
@@ -79,7 +79,7 @@ Runnable binaries:
 
 | Binary | Source | Purpose |
 | --- | --- | --- |
-| `hone-cli` | `bins/hone-cli` | CLI setup, config, doctor, chat, cleanup, and runtime start. |
+| `kclaw` | `bins/kclaw` | CLI setup, config, doctor, chat, cleanup, and runtime start. |
 | `hone-console-page` | `bins/hone-console-page` | Admin/public Web backend and static asset server. |
 | `hone-desktop` | `bins/hone-desktop` | Tauri desktop app and sidecar lifecycle manager. |
 | `hone-mcp` | `bins/hone-mcp` | MCP bridge for ACP runners. |
@@ -154,24 +154,24 @@ Use this path when you want to run Hone without cloning the repository.
 ### One-line install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
 ### Homebrew
 
 ```bash
 brew install B-M-Capital-Research/honeclaw/honeclaw
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
-`hone-cli onboard` guides runner selection, optional channel setup, and provider/API-key setup. `hone-cli start` starts the local backend plus enabled channel listeners in the foreground.
+`kclaw onboard` guides runner selection, optional channel setup, and provider/API-key setup. `kclaw start` starts the local backend plus enabled channel listeners in the foreground.
 
-See the detailed runbook: [`docs/runbooks/hone-cli-install-and-start.md`](./runbooks/hone-cli-install-and-start.md).
+See the detailed runbook: [`docs/runbooks/kclaw-install-and-start.md`](./runbooks/kclaw-install-and-start.md).
 
 ## Start From Source
 
@@ -257,18 +257,18 @@ cp config.example.yaml config.yaml
 Installed config:
 
 ```bash
-hone-cli config file
+kclaw config file
 ```
 
 Useful CLI config commands:
 
 ```bash
-hone-cli doctor
-hone-cli onboard
-hone-cli configure --section agent --section channels --section providers
-hone-cli config get agent.runner
-hone-cli config set agent.runner opencode_acp
-hone-cli models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
+kclaw doctor
+kclaw onboard
+kclaw configure --section agent --section channels --section providers
+kclaw config get agent.runner
+kclaw config set agent.runner opencode_acp
+kclaw models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
 ```
 
 Important config areas:
@@ -302,26 +302,26 @@ Typical OpenCode setup:
 
 ```bash
 curl -fsSL https://opencode.ai/install | bash
-hone-cli config set agent.runner opencode_acp
-hone-cli start
+kclaw config set agent.runner opencode_acp
+kclaw start
 ```
 
 Typical model override:
 
 ```bash
-hone-cli models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
+kclaw models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
 ```
 
-If using cloud APIs, configure keys through `hone-cli onboard`, `hone-cli configure`, or direct config edits.
+If using cloud APIs, configure keys through `kclaw onboard`, `kclaw configure`, or direct config edits.
 
 ## Channel Setup
 
 Channels are optional. Enable only the ones you actually use.
 
 ```bash
-hone-cli channels list
-hone-cli channels set telegram --enabled true --bot-token "<token>"
-hone-cli channels set discord --enabled true --bot-token "<token>"
+kclaw channels list
+kclaw channels set telegram --enabled true --bot-token "<token>"
+kclaw channels set discord --enabled true --bot-token "<token>"
 ```
 
 For Feishu/Lark, Discord, Telegram, and iMessage, check `config.example.yaml` for required fields and comments. The onboarding wizard also prints prerequisite notes when enabling channels.
@@ -359,7 +359,7 @@ Stop processes started by `launch.sh`:
 ./launch.sh stop
 ```
 
-Stop a foreground `hone-cli start`:
+Stop a foreground `kclaw start`:
 
 ```bash
 Ctrl-C
@@ -368,13 +368,13 @@ Ctrl-C
 Clean installed Hone runtime data:
 
 ```bash
-hone-cli cleanup
+kclaw cleanup
 ```
 
 Non-interactive full cleanup:
 
 ```bash
-hone-cli cleanup --all --yes
+kclaw cleanup --all --yes
 ```
 
 Homebrew package removal:
@@ -388,7 +388,7 @@ brew uninstall honeclaw
 General checks:
 
 ```bash
-hone-cli doctor
+kclaw doctor
 curl -fsS http://127.0.0.1:8077/api/meta
 ```
 
@@ -422,10 +422,10 @@ Manual regression scripts live in `tests/regression/manual/` and may require ext
 
 ## Troubleshooting
 
-### `hone-cli` not found
+### `kclaw` not found
 
 ```bash
-command -v hone-cli || ls -l ~/.local/bin/hone-cli
+command -v kclaw || ls -l ~/.local/bin/kclaw
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -483,7 +483,7 @@ Check config and logs:
 
 ```bash
 tail -200 data/runtime/logs/*.log
-hone-cli channels list
+kclaw channels list
 ```
 
 A disabled channel may exit intentionally with the configured skip path. Missing credentials, invalid tokens, lock conflicts, or port conflicts are the usual real failures.
@@ -522,7 +522,7 @@ Useful engineering docs:
 | [`docs/conventions/periodic_tasks.md`](./conventions/periodic_tasks.md) | Periodic task tracing and observer conventions. |
 | [`docs/bugs/README.md`](./bugs/README.md) | Bug ledger and repair backlog. |
 | [`docs/decisions.md`](./decisions.md) | Long-lived decisions and ADR pointers. |
-| [`docs/runbooks/hone-cli-install-and-start.md`](./runbooks/hone-cli-install-and-start.md) | Installed CLI setup and runtime start. |
+| [`docs/runbooks/kclaw-install-and-start.md`](./runbooks/kclaw-install-and-start.md) | Installed CLI setup and runtime start. |
 | [`docs/runbooks/desktop-dev-runtime.md`](./runbooks/desktop-dev-runtime.md) | Desktop dev/runtime mode guidance. |
 | [`docs/runbooks/desktop-release-app-runtime.md`](./runbooks/desktop-release-app-runtime.md) | Release desktop runtime operations. |
 | [`docs/runbooks/backend-deployment.md`](./runbooks/backend-deployment.md) | Backend deployment notes. |

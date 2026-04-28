@@ -122,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release --target "${{ matrix.target }}" \
-            --package hone-cli \
+            --package kclaw \
             --package hone-console-page \
             --package hone-imessage \
             --package hone-telegram \
@@ -138,7 +138,7 @@ jobs:
           BIN_DIR="target/${{ matrix.target }}/release"
           PKG_DIR="dist/${PKG_NAME}"
           mkdir -p "${PKG_DIR}/bin" "${PKG_DIR}/share/honeclaw"
-          for bin in hone-cli hone-console-page hone-imessage hone-telegram hone-discord hone-feishu hone-mcp; do
+          for bin in kclaw hone-console-page hone-imessage hone-telegram hone-discord hone-feishu hone-mcp; do
             if [ -f "${BIN_DIR}/${bin}" ]; then
               cp "${BIN_DIR}/${bin}" "${PKG_DIR}/bin/"
             fi

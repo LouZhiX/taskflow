@@ -18,7 +18,7 @@ members = [
     "crates/hone-web-api",
     "bins/hone-discord",
     "bins/hone-telegram",
-    "bins/hone-cli",
+    "bins/kclaw",
     "bins/hone-desktop",
     "bins/hone-mcp",
 ]

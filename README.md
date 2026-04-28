@@ -96,19 +96,19 @@ For the full startup matrix, directory guide, ports, configuration, and troubles
 ### Option A. One-line Install (macOS/Linux)
 
 ```shell
-curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
 ### Option B. Homebrew (macOS/Linux)
 
 ```shell
 brew install B-M-Capital-Research/honeclaw/honeclaw
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
 ### Option C. Development Mode
@@ -157,13 +157,3 @@ We welcome all forms of contributions! Whether it's Rust backend dev, LLM prompt
 📄 License
 
 This project is open-sourced under the MIT license.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=B-M-Capital-Research%2Fhoneclaw&type=date&logscale=&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&legend=top-left" />
- </picture>
-</a>

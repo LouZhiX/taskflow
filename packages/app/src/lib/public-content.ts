@@ -259,15 +259,15 @@ const CONTENT_ZH = {
       requirements_prefix: "系统要求：",
       curl: [
         "# macOS / Linux 一键安装（推荐）",
-        "$ curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash",
-        "$ hone-cli doctor",
-        "$ hone-cli onboard",
+        "$ curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash",
+        "$ kclaw doctor",
+        "$ kclaw onboard",
       ],
       brew: [
         "# Homebrew tap (macOS / Linux)",
         "$ brew install B-M-Capital-Research/honeclaw/honeclaw",
-        "$ hone-cli doctor",
-        "$ hone-cli onboard",
+        "$ kclaw doctor",
+        "$ kclaw onboard",
       ],
       source: [
         "# 源码开发模式（含桌面端 hot reload）",
@@ -321,7 +321,7 @@ const CONTENT_ZH = {
       { name: "Lark / Feishu", icon: "◈", status: "stable", desc: "飞书机器人双向通信（hone-feishu）" },
       { name: "Discord", icon: "∞", status: "stable", desc: "Bot 应用集成（hone-discord）" },
       { name: "Telegram", icon: "⌘", status: "stable", desc: "Bot API 接入（hone-telegram）" },
-      { name: "CLI", icon: "ℹ", status: "stable", desc: "命令行流式对话（hone-cli）" },
+      { name: "CLI", icon: "ℹ", status: "stable", desc: "命令行流式对话（kclaw）" },
       { name: "MCP", icon: "✧", status: "stable", desc: "作为 MCP server 嵌入 Claude / Cursor 等（hone-mcp）" },
     ],
 
@@ -444,7 +444,7 @@ const CONTENT_ZH = {
       },
       {
         q: "需要自己部署吗？",
-        a: "三种方式任选：①「curl | bash」一键装 hone-cli;②Homebrew tap;③clone 仓库 ./launch.sh --desktop 启动桌面端。前两种共享同一份 GitHub release bundle，不需要自己编译 Rust。",
+        a: "三种方式任选：①「curl | bash」一键装 kclaw;②Homebrew tap;③clone 仓库 ./launch.sh --desktop 启动桌面端。前两种共享同一份 GitHub release bundle，不需要自己编译 Rust。",
       },
       {
         q: "支持哪些 LLM？",
@@ -1078,15 +1078,15 @@ const CONTENT_EN: typeof CONTENT_ZH = {
       requirements_prefix: "Requirements:",
       curl: [
         "# macOS / Linux one-line install (recommended)",
-        "$ curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash",
-        "$ hone-cli doctor",
-        "$ hone-cli onboard",
+        "$ curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash",
+        "$ kclaw doctor",
+        "$ kclaw onboard",
       ],
       brew: [
         "# Homebrew tap (macOS / Linux)",
         "$ brew install B-M-Capital-Research/honeclaw/honeclaw",
-        "$ hone-cli doctor",
-        "$ hone-cli onboard",
+        "$ kclaw doctor",
+        "$ kclaw onboard",
       ],
       source: [
         "# Source dev mode (desktop hot reload included)",
@@ -1140,7 +1140,7 @@ const CONTENT_EN: typeof CONTENT_ZH = {
       { name: "Lark / Feishu", icon: "◈", status: "stable", desc: "Two-way Feishu bot (hone-feishu)" },
       { name: "Discord", icon: "∞", status: "stable", desc: "Bot application integration (hone-discord)" },
       { name: "Telegram", icon: "⌘", status: "stable", desc: "Bot API integration (hone-telegram)" },
-      { name: "CLI", icon: "ℹ", status: "stable", desc: "Streaming CLI chat (hone-cli)" },
+      { name: "CLI", icon: "ℹ", status: "stable", desc: "Streaming CLI chat (kclaw)" },
       { name: "MCP", icon: "✧", status: "stable", desc: "Run as MCP server inside Claude / Cursor, etc. (hone-mcp)" },
     ],
 
@@ -1263,7 +1263,7 @@ const CONTENT_EN: typeof CONTENT_ZH = {
       },
       {
         q: "Do I have to self-host?",
-        a: "Three options: (1) the `curl | bash` installer for hone-cli; (2) a Homebrew tap; (3) clone the repo and run `./launch.sh --desktop`. The first two share the same GitHub release bundle — no Rust compile needed.",
+        a: "Three options: (1) the `curl | bash` installer for kclaw; (2) a Homebrew tap; (3) clone the repo and run `./launch.sh --desktop`. The first two share the same GitHub release bundle — no Rust compile needed.",
       },
       {
         q: "Which LLMs are supported?",

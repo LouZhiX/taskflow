@@ -40,4 +40,4 @@ Remove the remaining hard requirement that company profile Markdown and event Ma
 ## Risks / Open Questions
 
 - New writes still render structured frontmatter; this change only removes the hard read/import requirement
-- `hone-cli probe + /company_profile_transfer` still has a separate Codex ACP tool-discovery issue and may claim the tool is not exposed even though bare ACP + Hone MCP execution works
+- `kclaw probe + /company_profile_transfer` still has a separate Codex ACP tool-discovery issue and may claim the tool is not exposed even though bare ACP + Hone MCP execution works

@@ -1,6 +1,6 @@
 //! 进程启动时从磁盘加载 `HoneConfig` 的入口。
 //!
-//! 被所有 binary (`hone-cli` / `hone-feishu` / `hone-telegram` / …) 共用,
+//! 被所有 binary (`kclaw` / `hone-feishu` / `hone-telegram` / …) 共用,
 //! 解析优先级:
 //! 1. `--config <path>` / 环境变量 `HONE_CONFIG_PATH`(走 `runtime_config_path`)
 //! 2. 退化到 cwd 下的 `config.yaml`

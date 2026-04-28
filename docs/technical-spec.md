@@ -82,7 +82,7 @@ Hone-Financial/
 ├── memory/
 ├── bins/
 │   ├── hone-console-page
-│   ├── hone-cli
+│   ├── kclaw
 │   ├── hone-imessage
 │   ├── hone-discord
 │   ├── hone-feishu
@@ -399,7 +399,7 @@ The research capability currently proxies the external deep-research service in 
 
 ### 7.2 CLI
 
-Entrypoint: `bins/hone-cli/src/main.rs`
+Entrypoint: `bins/kclaw/src/main.rs`
 
 Characteristics:
 
@@ -566,7 +566,7 @@ Testing organization follows `AGENTS.md`:
 
 - Web backend: `bins/hone-console-page/src/main.rs`
 - Web frontend: `packages/app/src/app.tsx`
-- CLI: `bins/hone-cli/src/main.rs`
+- CLI: `bins/kclaw/src/main.rs`
 - iMessage: `bins/hone-imessage/src/main.rs`
 - Discord: `bins/hone-discord/src/main.rs`
 - Feishu: `bins/hone-feishu/src/main.rs` plus sibling modules

@@ -254,7 +254,7 @@ Use this file as the historical entry point for completed or paused work that sh
 - Handoff: N/A
 - Decision / ADR: N/A
 - Related PRs / commits: N/A
-- Related runbooks / regressions: `cargo test -p hone-core`, `cargo test -p hone-channels run_success_commits_daily_conversation_quota -- --nocapture`, `cargo test -p hone-channels run_rejects_over_daily_limit_without_persisting_user_message -- --nocapture`, `cargo test -p hone-channels run_zero_daily_conversation_limit_bypasses_quota -- --nocapture`, `cargo run -q -p hone-cli -- config validate`
+- Related runbooks / regressions: `cargo test -p hone-core`, `cargo test -p hone-channels run_success_commits_daily_conversation_quota -- --nocapture`, `cargo test -p hone-channels run_rejects_over_daily_limit_without_persisting_user_message -- --nocapture`, `cargo test -p hone-channels run_zero_daily_conversation_limit_bypasses_quota -- --nocapture`, `cargo run -q -p kclaw -- config validate`
 - Current conclusion: 用户每日成功对话额度不再固定写死为 `12`；现在由 `agent.daily_conversation_limit` 控制，`0` 表示无限制。本地 repo `config.yaml` 已切到 `0`，当前运行环境不再限制用户每日对话数
 - Next entry point: `crates/hone-channels/src/agent_session.rs`
 
@@ -456,8 +456,8 @@ Use this file as the historical entry point for completed or paused work that sh
 - Handoff: N/A
 - Decision / ADR: N/A
 - Related PRs / commits: N/A
-- Related runbooks / regressions: `cargo test -p hone-cli`, `bash scripts/prepare_release_notes.sh v0.1.10 /tmp/release-notes-v0.1.10.md`
-- Current conclusion: `hone-cli onboard` 现在会明确要求用户对 `FMP` 和 `Tavily` API key 做出“填写或跳过”的选择；`FMP` 首装写入改为优先使用 `fmp.api_keys`，并清空旧的 `fmp.api_key` 兼容字段；对应 release notes 已补齐到 `docs/releases/v0.1.10.md`
+- Related runbooks / regressions: `cargo test -p kclaw`, `bash scripts/prepare_release_notes.sh v0.1.10 /tmp/release-notes-v0.1.10.md`
+- Current conclusion: `kclaw onboard` 现在会明确要求用户对 `FMP` 和 `Tavily` API key 做出“填写或跳过”的选择；`FMP` 首装写入改为优先使用 `fmp.api_keys`，并清空旧的 `fmp.api_key` 兼容字段；对应 release notes 已补齐到 `docs/releases/v0.1.10.md`
 - Next entry point: [v0.1.10 release](https://github.com/B-M-Capital-Research/honeclaw/releases/tag/v0.1.10)
 
 ### v0.1.9 Release 失败修复与补发
@@ -492,8 +492,8 @@ Use this file as the historical entry point for completed or paused work that sh
 - Handoff: `docs/handoffs/2026-04-12-cli-onboarding-install-wizard.md`
 - Decision / ADR: N/A
 - Related PRs / commits: N/A
-- Related runbooks / regressions: `docs/runbooks/hone-cli-install-and-start.md`, `bash tests/regression/manual/test_install_bundle_smoke.sh`, `cargo check -p hone-cli`, `cargo test -p hone-cli`
-- Current conclusion: `hone-cli` 已支持首装 `onboard/setup` TUI，能够探测本机 runner、在不强迫 Hone 侧填写 OpenCode provider 配置的前提下切到 `opencode_acp`，并按渠道逐个引导启用与填写本地必填字段；GitHub release 安装脚本在交互终端下会询问是否立即运行该向导
+- Related runbooks / regressions: `docs/runbooks/kclaw-install-and-start.md`, `bash tests/regression/manual/test_install_bundle_smoke.sh`, `cargo check -p kclaw`, `cargo test -p kclaw`
+- Current conclusion: `kclaw` 已支持首装 `onboard/setup` TUI，能够探测本机 runner、在不强迫 Hone 侧填写 OpenCode provider 配置的前提下切到 `opencode_acp`，并按渠道逐个引导启用与填写本地必填字段；GitHub release 安装脚本在交互终端下会询问是否立即运行该向导
 - Next entry point: `docs/handoffs/2026-04-12-cli-onboarding-install-wizard.md`
 
 ### Desktop Rust Check 与 IDE 语法检查解耦
@@ -508,17 +508,17 @@ Use this file as the historical entry point for completed or paused work that sh
 - Current conclusion: 默认 workspace Rust 检查继续排除 `hone-desktop`；desktop crate 新增开发态 sidecar 校验豁免开关，VSCode rust-analyzer 默认携带该 env，因此 IDE / 本地 `cargo check` 不再被缺失的 Tauri bundled binaries 阻塞
 - Next entry point: `docs/handoffs/2026-04-12-desktop-rust-check-workflow.md`
 
-### Hone CLI Config MVP 与可安装启动流
+### Kclaw Config MVP 与可安装启动流
 
 - Status: done
 - Date: 2026-04-12
-- Plan: `docs/archive/plans/hone-cli-config-mvp.md`
-- Handoff: `docs/handoffs/2026-04-12-hone-cli-config-mvp.md`
+- Plan: `docs/archive/plans/kclaw-config-mvp.md`
+- Handoff: `docs/handoffs/2026-04-12-kclaw-config-mvp.md`
 - Decision / ADR: N/A
 - Related PRs / commits: N/A
-- Related runbooks / regressions: `docs/runbooks/hone-cli-install-and-start.md`, `cargo check --workspace --all-targets --exclude hone-desktop`, `cargo test -p hone-core`, `cargo test -p hone-cli`
-- Current conclusion: `hone-cli` 已具备 `config / configure / models / channels / status / doctor / start` 管理面；shared runtime overlay service 已供 CLI 与 desktop 共用；macOS / release 安装链路支持 `hone-cli start`，且已补齐首次 runtime config seed 行为
-- Next entry point: `docs/handoffs/2026-04-12-hone-cli-config-mvp.md`
+- Related runbooks / regressions: `docs/runbooks/kclaw-install-and-start.md`, `cargo check --workspace --all-targets --exclude hone-desktop`, `cargo test -p hone-core`, `cargo test -p kclaw`
+- Current conclusion: `kclaw` 已具备 `config / configure / models / channels / status / doctor / start` 管理面；shared runtime overlay service 已供 CLI 与 desktop 共用；macOS / release 安装链路支持 `kclaw start`，且已补齐首次 runtime config seed 行为
+- Next entry point: `docs/handoffs/2026-04-12-kclaw-config-mvp.md`
 
 ### Local 私有 Workflow Runner（公司研报 v1）
 

@@ -1,10 +1,10 @@
 [package]
-name = "hone-cli"
+name = "kclaw"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "hone-cli"
+name = "kclaw"
 path = "src/main.rs"
 
 [dependencies]

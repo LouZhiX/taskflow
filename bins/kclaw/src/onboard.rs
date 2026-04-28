@@ -1,4 +1,4 @@
-//! `hone-cli onboard` —— 首次安装后的向导式配置流程。
+//! `kclaw onboard` —— 首次安装后的向导式配置流程。
 //!
 //! 整体结构:
 //! 1. 展示当前 runner 选项(multi-agent / codex_cli / codex_acp / opencode_acp)+
@@ -51,7 +51,7 @@ use crate::{CliChatScope, start};
 /// runner → channels → admins → providers → apply → follow-up。
 const ONBOARD_TOTAL_STEPS: usize = 6;
 
-/// `hone-cli onboard` 的命令行参数(目前为空,保留结构以便将来扩展 `--skip`、
+/// `kclaw onboard` 的命令行参数(目前为空,保留结构以便将来扩展 `--skip`、
 /// `--runner` 等非交互覆盖)。
 #[derive(Args, Debug, Default)]
 pub(crate) struct OnboardArgs {}
@@ -144,7 +144,7 @@ fn runner_onboard_specs() -> &'static [RunnerOnboardSpec] {
                 "前置:一把可用的 OpenRouter API key(后面 Providers 环节会让你填)。",
                 "原理:第一段 search 用小模型拉证据,第二段 answer 用主模型总结。",
                 "适合:只有 API key、不想装 CLI 的用户。",
-                "需要在本机切换模型时,之后用 `hone-cli models set ...` 即可,不必重跑 onboard。",
+                "需要在本机切换模型时,之后用 `kclaw models set ...` 即可,不必重跑 onboard。",
             ],
         },
         RunnerOnboardSpec {
@@ -177,7 +177,7 @@ fn runner_onboard_specs() -> &'static [RunnerOnboardSpec] {
                 "安装：`curl -fsSL https://opencode.ai/install | bash`。",
                 "官方说明：https://opencode.ai/docs/",
                 "请先在 `opencode` 里通过 `/connect` 或全局 `opencode.json` / `opencode.jsonc` 配好默认模型。",
-                "如果需要 Hone 显式覆盖 opencode 默认模型，再用 `hone-cli models set ...`。",
+                "如果需要 Hone 显式覆盖 opencode 默认模型，再用 `kclaw models set ...`。",
             ],
         },
     ]
@@ -191,7 +191,7 @@ fn channel_onboard_specs() -> &'static [ChannelOnboardSpec] {
             status_note: Some("仅 macOS 可用。"),
             permission_notes: &[
                 "需要 macOS。",
-                "需要给运行 hone-cli 的终端应用授予“完全磁盘访问权限”。",
+                "需要给运行 kclaw 的终端应用授予“完全磁盘访问权限”。",
                 "Hone 会轮询 `~/Library/Messages/chat.db`，并通过 AppleScript 发消息。",
             ],
             required_fields: &[],
@@ -610,7 +610,7 @@ pub(crate) fn build_runner_onboard_mutations(
                 &[
                     "本 runner 只会写入 `agent.runner = \"multi-agent\"`;",
                     "实际跑起来需要一把 OpenRouter API key,Providers 环节会让你填。",
-                    "进阶:`multi-agent.search` / `answer` 两段模型可用 `hone-cli models set ...` 微调。",
+                    "进阶:`multi-agent.search` / `answer` 两段模型可用 `kclaw models set ...` 微调。",
                 ],
             );
         }
@@ -648,7 +648,7 @@ pub(crate) fn build_runner_onboard_mutations(
                 &[
                     "Hone 首装默认只切换 runner，不在这里强行写 provider / API key / model。",
                     "请先用 `opencode` 自己完成 `/connect`、provider 选择和默认模型配置。",
-                    "如果之后需要 Hone 显式覆盖 opencode 默认模型，再运行 `hone-cli models set ...`。",
+                    "如果之后需要 Hone 显式覆盖 opencode 默认模型，再运行 `kclaw models set ...`。",
                 ],
             );
             // 不写入任何东西,只是给用户一个"我意识到你可能还没 /connect" 的心理反馈。
@@ -675,7 +675,7 @@ pub(crate) fn build_channel_onboard_mutations(
     let mut mutations = Vec::new();
     step_header(2, ONBOARD_TOTAL_STEPS, "Channels");
     hint_line(
-        "每个渠道可以先跳过,之后用 `hone-cli onboard` / `hone-cli configure` / `hone-cli channels ...` 补配。",
+        "每个渠道可以先跳过,之后用 `kclaw onboard` / `kclaw configure` / `kclaw channels ...` 补配。",
     );
 
     for spec in channel_onboard_specs() {
@@ -732,7 +732,7 @@ pub(crate) fn build_channel_onboard_mutations(
             spec.label
         ));
         hint_line(
-            "如需限定,onboard 完成后用 `hone-cli configure --section channels` 或直接编辑 config.yaml。",
+            "如需限定,onboard 完成后用 `kclaw configure --section channels` 或直接编辑 config.yaml。",
         );
 
         // 必填字段循环:任一字段让用户选择「放弃整个渠道」都会把 channel_mutations
@@ -904,7 +904,7 @@ fn append_admin_mutation(path: &'static str, existing: &[String], value: String)
 ///
 /// onboard 不做详细白名单管理(要支持列表编辑、移除、多种 id 混填的话 UI 太重)。
 /// 这里只做一件事:**对每个启用的渠道,收集一个自己的 id,直接 append 到对应的
-/// `admins.<field>` 数组**。用户后续可用 `hone-cli configure` 或直接改 yaml
+/// `admins.<field>` 数组**。用户后续可用 `kclaw configure` 或直接改 yaml
 /// 扩充或清理。
 pub(crate) fn build_admin_onboard_mutations(
     theme: &ColorfulTheme,
@@ -922,7 +922,7 @@ pub(crate) fn build_admin_onboard_mutations(
 
     if !prompt_bool(theme, "把自己加为已启用渠道的 admin 白名单?", true)? {
         hint_line(
-            "已跳过 admin 配置;之后可用 `hone-cli configure` 或直接编辑 config.yaml 的 `admins.*`。",
+            "已跳过 admin 配置;之后可用 `kclaw configure` 或直接编辑 config.yaml 的 `admins.*`。",
         );
         return Ok(mutations);
     }
@@ -1034,7 +1034,7 @@ pub(crate) fn build_provider_onboard_mutations(
     let mut mutations = Vec::new();
     step_header(4, ONBOARD_TOTAL_STEPS, "Providers");
     hint_line("OpenRouter / FMP / Tavily 都会要求你明确选择:现在填写,或本轮跳过。");
-    hint_line("跳过不会阻塞 onboarding,之后仍可用 `hone-cli configure --section providers` 补配。");
+    hint_line("跳过不会阻塞 onboarding,之后仍可用 `kclaw configure --section providers` 补配。");
 
     for spec in provider_onboard_specs() {
         let current_configured = has_configured_provider_keys(spec, config);
@@ -1116,7 +1116,7 @@ pub(crate) async fn run_onboard(
     _args: OnboardArgs,
 ) -> Result<(), String> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err("`hone-cli onboard` 需要交互式终端（TTY）".to_string());
+        return Err("`kclaw onboard` 需要交互式终端（TTY）".to_string());
     }
 
     let (config, paths) = load_cli_config(config_path, true).map_err(|e| e.to_string())?;
@@ -1126,7 +1126,7 @@ pub(crate) async fn run_onboard(
         "Hone onboarding",
         "约 3–5 分钟,全程键盘即可。Ctrl+C 可安全退出:mutation 只在最后一步才写盘。",
     );
-    hint_line("每个环节都可以跳过,之后再通过 `hone-cli onboard` 或其他 CLI 子命令补配。");
+    hint_line("每个环节都可以跳过,之后再通过 `kclaw onboard` 或其他 CLI 子命令补配。");
 
     let runner = prompt_onboard_runner(&theme, &config)?;
     let mut mutations = build_runner_onboard_mutations(&theme, &config, runner)?;
@@ -1163,7 +1163,7 @@ pub(crate) async fn run_onboard(
         paths.effective_config_path.to_string_lossy()
     ));
 
-    if prompt_bool(&theme, "Run `hone-cli doctor` now?", true)? {
+    if prompt_bool(&theme, "Run `kclaw doctor` now?", true)? {
         println!();
         print_doctor_report_text(build_doctor_report(config_path).await);
     }
@@ -1174,8 +1174,8 @@ pub(crate) async fn run_onboard(
     }
 
     banner("Onboarding complete", "下一步:");
-    bullet("`hone-cli status`   快速查当前配置");
-    bullet("`hone-cli doctor`   深度体检(路径 / binary / auth)");
-    bullet("`hone-cli start`    启动 Hone + 启用渠道");
+    bullet("`kclaw status`   快速查当前配置");
+    bullet("`kclaw doctor`   深度体检(路径 / binary / auth)");
+    bullet("`kclaw start`    启动 Hone + 启用渠道");
     Ok(())
 }

@@ -85,7 +85,7 @@ class Honeclaw < Formula
   def install
     libexec.install "bin", "share"
 
-    (bin/"hone-cli").write <<~EOS
+    (bin/"kclaw").write <<~EOS
       #!/usr/bin/env bash
       set -euo pipefail
 
@@ -112,10 +112,10 @@ class Honeclaw < Formula
       export HONE_SKILLS_DIR
       export HONE_WEB_DIST_DIR
 
-      exec "#{libexec}/bin/hone-cli" "\$@"
+      exec "#{libexec}/bin/kclaw" "\$@"
     EOS
 
-    chmod 0755, bin/"hone-cli"
+    chmod 0755, bin/"kclaw"
   end
 
   def caveats
@@ -123,21 +123,21 @@ class Honeclaw < Formula
       Hone stores user config in ~/.honeclaw/config.yaml and runtime data in ~/.honeclaw/data.
 
       To remove local Hone data before uninstalling, run:
-        hone-cli cleanup
+        kclaw cleanup
 
       To uninstall the Homebrew package itself, run:
         brew uninstall honeclaw
 
       Next steps:
-        hone-cli doctor
-        hone-cli onboard
-        hone-cli start
+        kclaw doctor
+        kclaw onboard
+        kclaw start
     EOS
   end
 
   test do
-    output = shell_output("#{bin}/hone-cli --help")
-    assert_match "Hone CLI", output
+    output = shell_output("#{bin}/kclaw --help")
+    assert_match "Kclaw", output
   end
 end
 EOF

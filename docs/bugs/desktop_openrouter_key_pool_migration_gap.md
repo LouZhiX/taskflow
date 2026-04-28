@@ -17,11 +17,11 @@
     - `crates/hone-core/src/config.rs:686-717`
     - `crates/hone-channels/src/core.rs:991-1019`
     - `crates/hone-llm/src/openrouter.rs:46-53`
-    - `bins/hone-cli/src/main.rs:2128-2140`
+    - `bins/kclaw/src/main.rs:2128-2140`
 
 ## 端到端链路
 
-1. 桌面端用户在旧版设置页或 `hone-cli configure` 中配置 OpenRouter 密钥时，当前产品写入的是 `llm.openrouter.api_keys`，并顺手把旧的单值字段 `llm.openrouter.api_key` 清空。
+1. 桌面端用户在旧版设置页或 `kclaw configure` 中配置 OpenRouter 密钥时，当前产品写入的是 `llm.openrouter.api_keys`，并顺手把旧的单值字段 `llm.openrouter.api_key` 清空。
 2. 用户升级到最近的 canonical config 迁移版本后，desktop startup 会在 `ensure_runtime_paths(...)` 中把 legacy `data/runtime/config_runtime.yaml` 的用户设置补迁到新的 canonical `config.yaml`。
 3. 当前补迁逻辑只会在 `llm.openrouter.api_key` 为空时复制 legacy 单值字段 `llm.openrouter.api_key`，但不会处理 legacy 已经在用的 `llm.openrouter.api_keys` 数组。
 4. 随后 runtime 重新生成 `effective-config.yaml`，并只从 canonical config 读取 OpenRouter key 池。
@@ -30,7 +30,7 @@
 ## 期望效果
 
 - 升级后，桌面端应完整保留用户已经配置的 OpenRouter key 池，不论它存的是单值 `api_key` 还是数组 `api_keys`。
-- canonical config 迁移应与当前设置写入语义一致，至少保证 desktop settings、`hone-cli configure`、runtime apply 这三条链路不会因为字段形态不同而丢失密钥。
+- canonical config 迁移应与当前设置写入语义一致，至少保证 desktop settings、`kclaw configure`、runtime apply 这三条链路不会因为字段形态不同而丢失密钥。
 - 升级后的默认聊天、辅助模型、以及需要注入 `OPENROUTER_API_KEY` 的 opencode / multi-agent answer 路径应继续可用，而不是要求用户重新录入密钥。
 
 ## 当前实现效果（问题发现时）

@@ -78,7 +78,7 @@
     - `cargo test -p hone-channels response_content_segments_extract_bare_local_images_before_html_tags -- --nocapture`
     - `cargo test -p hone-channels sanitize_assistant_context_content_redacts_local_image_markers -- --nocapture`
     - `cargo test -p hone-channels normalize_local_image_references_replaces_missing_images_with_fallback_note -- --nocapture`
-    - `cargo run -q -p hone-cli -- --config config.yaml probe --channel telegram --user-id probe_chart_fix --group --scope 'chat:-1002012381143' --show-events false --query '再试一次'`
+    - `cargo run -q -p kclaw -- --config config.yaml probe --channel telegram --user-id probe_chart_fix --group --scope 'chat:-1002012381143' --show-events false --query '再试一次'`
 
 ## Risks / Follow-ups
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Skill runtime manual regression via hone-cli.
+# Skill runtime manual regression via kclaw.
 # Verifies:
 # 1. User slash skill expansion (`/skill ...`)
 # 2. Model-driven skill selection for an obvious skill-matching task
@@ -108,7 +108,7 @@ run_case() {
     HONE_CONFIG_PATH="$case_dir/config.yaml" \
     HONE_DATA_DIR="$data_dir" \
     HONE_MCP_BIN="$hone_mcp_bin" \
-    cargo run -q --manifest-path "$ROOT_DIR/Cargo.toml" -p hone-cli >"$stdout_file" 2>"$stderr_file" <<EOF
+    cargo run -q --manifest-path "$ROOT_DIR/Cargo.toml" -p kclaw >"$stdout_file" 2>"$stderr_file" <<EOF
 $prompt_text
 quit
 EOF

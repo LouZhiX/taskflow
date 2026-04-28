@@ -1025,7 +1025,7 @@ async fn daily_report_roundtrip() {
 
 /// 真实 E2E:启动 engine → TelegramChannelPoller (冷启动立即拉一次
 /// `https://t.me/s/watcherguru`) → EventStore + events.jsonl 镜像。
-/// 不依赖 FMP key、不依赖 hone-cli orchestration,直接验证社交链路通。
+/// 不依赖 FMP key、不依赖 kclaw orchestration,直接验证社交链路通。
 ///
 /// 触发:
 /// `cargo test -p hone-event-engine --lib tests::live_social_engine_e2e \

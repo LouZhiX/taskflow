@@ -37,8 +37,8 @@ use serde::Serialize;
 use serde_yaml::Value;
 
 #[derive(Parser, Debug)]
-#[command(name = "hone-cli")]
-#[command(about = "Hone CLI")]
+#[command(name = "kclaw")]
+#[command(about = "Kclaw")]
 struct Cli {
     #[arg(long, global = true)]
     config: Option<PathBuf>,
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn cli_parses_config_get_command() {
-        let cli = Cli::try_parse_from(["hone-cli", "config", "get", "agent.runner"]).unwrap();
+        let cli = Cli::try_parse_from(["kclaw", "config", "get", "agent.runner"]).unwrap();
         match cli.command {
             Some(Commands::Config {
                 command: ConfigCommands::Get(args),
@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn cli_parses_models_set_short_form() {
         let cli = Cli::try_parse_from([
-            "hone-cli",
+            "kclaw",
             "models",
             "set",
             "--runner",
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn cli_parses_setup_alias_to_onboard() {
-        let cli = Cli::try_parse_from(["hone-cli", "setup"]).unwrap();
+        let cli = Cli::try_parse_from(["kclaw", "setup"]).unwrap();
         match cli.command {
             Some(Commands::Onboard(_)) => {}
             other => panic!("unexpected command: {other:?}"),
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn cli_parses_cleanup_command() {
-        let cli = Cli::try_parse_from(["hone-cli", "cleanup", "--all", "--yes"]).unwrap();
+        let cli = Cli::try_parse_from(["kclaw", "cleanup", "--all", "--yes"]).unwrap();
         match cli.command {
             Some(Commands::Cleanup(args)) => {
                 assert!(args.all);
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn cli_parses_probe_command() {
         let cli = Cli::try_parse_from([
-            "hone-cli",
+            "kclaw",
             "probe",
             "--channel",
             "telegram",

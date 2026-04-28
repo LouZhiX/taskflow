@@ -26,7 +26,7 @@
 
 - `gemini --version`
 - `bash tests/regression/manual/test_gemini_streaming.sh`
-- `printf 'Reply with exactly: HONE_HONECLI_GEMINI_ACP_OK\nquit\n' | cargo run -q -p hone-cli`
+- `printf 'Reply with exactly: HONE_HONECLI_GEMINI_ACP_OK\nquit\n' | cargo run -q -p kclaw`
 
 ## Risks / Follow-ups
 

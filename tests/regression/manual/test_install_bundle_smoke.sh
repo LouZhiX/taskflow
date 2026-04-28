@@ -20,14 +20,14 @@ trap cleanup EXIT
 cd "$ROOT_DIR"
 
 echo "[INFO] building local install smoke binaries..."
-cargo build -p hone-cli -p hone-console-page -p hone-mcp -p hone-imessage -p hone-discord -p hone-feishu -p hone-telegram
+cargo build -p kclaw -p hone-console-page -p hone-mcp -p hone-imessage -p hone-discord -p hone-feishu -p hone-telegram
 echo "[INFO] building web assets..."
 bun install --frozen-lockfile
 bun run build:web
 
 echo "[INFO] assembling install-like layout under $TMP_ROOT"
 mkdir -p "$CURRENT_ROOT/bin" "$CURRENT_ROOT/share/honeclaw" "$BIN_DIR" "$INSTALL_ROOT/data/runtime"
-for bin in hone-cli hone-console-page hone-mcp hone-imessage hone-discord hone-feishu hone-telegram; do
+for bin in kclaw hone-console-page hone-mcp hone-imessage hone-discord hone-feishu hone-telegram; do
   cp "target/debug/$bin" "$CURRENT_ROOT/bin/$bin"
 done
 cp config.example.yaml "$CURRENT_ROOT/share/honeclaw/config.example.yaml"
@@ -37,7 +37,7 @@ cp -R packages/app/dist "$CURRENT_ROOT/share/honeclaw/web"
 cp "$CURRENT_ROOT/share/honeclaw/config.example.yaml" "$INSTALL_ROOT/config.yaml"
 cp "$CURRENT_ROOT/share/honeclaw/soul.md" "$INSTALL_ROOT/soul.md"
 
-cat > "$BIN_DIR/hone-cli" <<'EOF'
+cat > "$BIN_DIR/kclaw" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -51,26 +51,26 @@ export HONE_DATA_DIR="${HONE_DATA_DIR:-$HONE_HOME/data}"
 export HONE_SKILLS_DIR="${HONE_SKILLS_DIR:-$CURRENT_ROOT/share/honeclaw/skills}"
 export HONE_WEB_DIST_DIR="${HONE_WEB_DIST_DIR:-$CURRENT_ROOT/share/honeclaw/web}"
 
-exec "$CURRENT_ROOT/bin/hone-cli" "$@"
+exec "$CURRENT_ROOT/bin/kclaw" "$@"
 EOF
-chmod +x "$BIN_DIR/hone-cli"
+chmod +x "$BIN_DIR/kclaw"
 
 export PATH="$BIN_DIR:$PATH"
 export HOME="$TMP_ROOT"
 
 echo "[INFO] doctor --json"
-HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/hone-cli" doctor --json > "$TMP_ROOT/doctor.json"
+HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/kclaw" doctor --json > "$TMP_ROOT/doctor.json"
 
 echo "[INFO] config file"
-CONFIG_PATH="$(HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/hone-cli" config file)"
+CONFIG_PATH="$(HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/kclaw" config file)"
 echo "[INFO] config file => $CONFIG_PATH"
 if [[ "$CONFIG_PATH" != "$INSTALL_ROOT/config.yaml" ]]; then
-  echo "[FAIL] hone-cli config file returned unexpected path: $CONFIG_PATH" >&2
+  echo "[FAIL] kclaw config file returned unexpected path: $CONFIG_PATH" >&2
   exit 1
 fi
 
 echo "[INFO] start smoke"
-HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/hone-cli" start > "$TMP_ROOT/start.log" 2>&1 &
+HONE_HOME="$INSTALL_ROOT" "$BIN_DIR/kclaw" start > "$TMP_ROOT/start.log" 2>&1 &
 START_PID=$!
 
 READY=0
@@ -83,14 +83,14 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "$READY" -ne 1 ]]; then
-  echo "[FAIL] hone-cli start did not become ready" >&2
+  echo "[FAIL] kclaw start did not become ready" >&2
   cat "$TMP_ROOT/start.log" >&2
   exit 1
 fi
 
 echo "[INFO] root page smoke"
 if ! curl -fsS http://127.0.0.1:8077/ | grep -Eq '<!DOCTYPE html>|<html'; then
-  echo "[FAIL] hone-cli start did not serve bundled web assets" >&2
+  echo "[FAIL] kclaw start did not serve bundled web assets" >&2
   cat "$TMP_ROOT/start.log" >&2
   exit 1
 fi

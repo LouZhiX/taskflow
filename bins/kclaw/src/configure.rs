@@ -1,4 +1,4 @@
-//! `hone-cli configure` —— 按 section 驱动的交互式配置编辑器。
+//! `kclaw configure` —— 按 section 驱动的交互式配置编辑器。
 //!
 //! 与 [`onboard`] 的差别：
 //! - `onboard` 是首次入门的**线性流程**,所有默认 section 顺序跑一遍,

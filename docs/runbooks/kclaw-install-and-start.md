@@ -1,30 +1,30 @@
-# Runbook: Hone CLI Install And Start
+# Runbook: Kclaw Install And Start
 
 Last updated: 2026-04-12
 
 ## When To Use
 
 - Install Hone from GitHub release assets without cloning the repo
-- Prepare a local runtime that starts with `hone-cli start`
+- Prepare a local runtime that starts with `kclaw start`
 - Verify the installed bundle layout and wrapper environment
 
 ## Install From GitHub
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
+curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
 ```
 
 Optional version pin:
 
 ```bash
-HONE_VERSION=v0.1.1 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
+HONE_VERSION=v0.1.1 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
 ```
 
 Optional onboarding control:
 
 ```bash
-HONE_RUN_ONBOARD=0 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
-HONE_RUN_ONBOARD=1 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
+HONE_RUN_ONBOARD=0 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
+HONE_RUN_ONBOARD=1 curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
 ```
 
 The installer:
@@ -32,12 +32,12 @@ The installer:
 - Downloads the matching release asset such as `honeclaw-darwin-aarch64.tar.gz`
 - Extracts it under `~/.honeclaw/releases/<bundle>`
 - Maintains `~/.honeclaw/current` as the active symlink
-- Writes a `hone-cli` wrapper to the first writable user-facing bin dir already present in `PATH` when possible
+- Writes a `kclaw` wrapper to the first writable user-facing bin dir already present in `PATH` when possible
   - Preferred matches are `~/.local/bin`, `~/bin`, `~/.cargo/bin`, `~/.bun/bin`, then other writable `~/...` PATH entries
-  - If none of those are available, it falls back to `~/.local/bin/hone-cli` and prints both the immediate `export PATH=...` command and a shell-specific `~/.zshrc` or `~/.bashrc` / `~/.bash_profile` persistence hint when it can identify the login shell
+  - If none of those are available, it falls back to `~/.local/bin/kclaw` and prints both the immediate `export PATH=...` command and a shell-specific `~/.zshrc` or `~/.bashrc` / `~/.bash_profile` persistence hint when it can identify the login shell
 - Seeds `~/.honeclaw/config.yaml` and `~/.honeclaw/soul.md` if they do not already exist
 - Ships built Web assets under the install bundle and points the runtime at them through `HONE_WEB_DIST_DIR`
-- In an interactive terminal, asks whether to run `hone-cli onboard` immediately
+- In an interactive terminal, asks whether to run `kclaw onboard` immediately
   - `HONE_RUN_ONBOARD=0` skips the prompt
   - `HONE_RUN_ONBOARD=1` forces onboarding immediately
 
@@ -47,13 +47,13 @@ The installer:
 brew install B-M-Capital-Research/honeclaw/honeclaw
 ```
 
-The standard Homebrew tap (`B-M-Capital-Research/homebrew-honeclaw`) installs the same GitHub release bundle under Homebrew `libexec`, then exposes a `hone-cli` wrapper in Homebrew `bin`.
+The standard Homebrew tap (`B-M-Capital-Research/homebrew-honeclaw`) installs the same GitHub release bundle under Homebrew `libexec`, then exposes a `kclaw` wrapper in Homebrew `bin`.
 
 On first run, the wrapper:
 
 - Seeds `~/.honeclaw/config.yaml` and `~/.honeclaw/soul.md` if they do not exist
 - Uses the same default `HONE_HOME`, `HONE_USER_CONFIG_PATH`, `HONE_DATA_DIR`, and `HONE_SKILLS_DIR` semantics as the `curl | bash` install
-- Lets `hone-cli start` reuse the bundled runtime binaries from the Homebrew cellar without requiring `./launch.sh` or `hone-desktop`
+- Lets `kclaw start` reuse the bundled runtime binaries from the Homebrew cellar without requiring `./launch.sh` or `hone-desktop`
 
 ## Uninstall
 
@@ -72,16 +72,16 @@ brew uninstall B-M-Capital-Research/honeclaw/honeclaw
 If you also want to remove local Hone config, runtime data, and downloaded bundles under `~/.honeclaw`, run cleanup first:
 
 ```bash
-hone-cli cleanup
+kclaw cleanup
 ```
 
 For non-interactive full cleanup:
 
 ```bash
-hone-cli cleanup --all --yes
+kclaw cleanup --all --yes
 ```
 
-If you already uninstalled Homebrew and no longer have `hone-cli`, remove the install home manually:
+If you already uninstalled Homebrew and no longer have `kclaw`, remove the install home manually:
 
 ```bash
 rm -rf ~/.honeclaw
@@ -112,13 +112,13 @@ The wrapper exports:
 Run the local checks first:
 
 ```bash
-hone-cli doctor
+kclaw doctor
 ```
 
 Then run the guided onboarding:
 
 ```bash
-hone-cli onboard
+kclaw onboard
 ```
 
 The onboarding flow will:
@@ -155,29 +155,29 @@ Runner install references shown by onboarding:
 If you prefer the older section-by-section setup, use:
 
 ```bash
-hone-cli configure --section agent --section channels --section providers
+kclaw configure --section agent --section channels --section providers
 ```
 
 You can also edit individual values non-interactively:
 
 ```bash
-hone-cli config set agent.runner opencode_acp
-hone-cli channels set telegram --enabled true --bot-token "<token>"
+kclaw config set agent.runner opencode_acp
+kclaw channels set telegram --enabled true --bot-token "<token>"
 ```
 
 If you want Hone to explicitly override the model used by `opencode_acp`, set it afterwards:
 
 ```bash
-hone-cli models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
+kclaw models set --runner opencode_acp --model openrouter/openai/gpt-5.4 --variant medium
 ```
 
 ## Start The Local Runtime
 
 ```bash
-hone-cli start
+kclaw start
 ```
 
-What `hone-cli start` does in the current MVP:
+What `kclaw start` does in the current MVP:
 
 - Loads canonical `config.yaml`
 - Generates `data/runtime/effective-config.yaml`
@@ -188,16 +188,16 @@ What `hone-cli start` does in the current MVP:
 
 Current limitation:
 
-- `hone-cli start` is runtime-only. It does not replace all `launch.sh` desktop/web dev modes yet.
+- `kclaw start` is runtime-only. It does not replace all `launch.sh` desktop/web dev modes yet.
 
 ## Troubleshooting
 
-### `hone-cli` not found
+### `kclaw` not found
 
 Check where the installer placed the wrapper:
 
 ```bash
-command -v hone-cli || ls -l ~/.local/bin/hone-cli
+command -v kclaw || ls -l ~/.local/bin/kclaw
 ```
 
 If it fell back to `~/.local/bin`, add that directory to `PATH`:
@@ -206,13 +206,13 @@ If it fell back to `~/.local/bin`, add that directory to `PATH`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-If you installed with Homebrew and `hone-cli` is still missing, the more likely issue is that your shell has not loaded Homebrew's environment yet:
+If you installed with Homebrew and `kclaw` is still missing, the more likely issue is that your shell has not loaded Homebrew's environment yet:
 
 ```bash
 eval "$($(command -v brew) shellenv)"
 ```
 
-### `hone-cli start` says a runtime binary is missing
+### `kclaw start` says a runtime binary is missing
 
 - Reinstall with the latest GitHub bundle
 - Confirm that `~/.honeclaw/current/bin/` contains `hone-console-page`, `hone-mcp`, and any enabled channel binaries
@@ -228,7 +228,7 @@ eval "$($(command -v brew) shellenv)"
 Check:
 
 ```bash
-hone-cli config file
+kclaw config file
 ```
 
 The installed wrapper should point to `~/.honeclaw/config.yaml`.

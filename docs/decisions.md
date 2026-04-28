@@ -115,7 +115,7 @@ Last updated: 2026-04-24
   - First-install CLI onboarding should tell users to finish provider setup in `opencode` itself
   - `config.example.yaml` should leave `agent.opencode.model / variant / api_base_url / api_key` empty by default
   - The runner should not override `XDG_CONFIG_HOME` just to apply Hone's ACP permission policy
-- Note: Explicit Hone-side overrides through `agent.opencode.*` or `hone-cli models set ...` remain supported for users who want Hone to pin a different route than their local OpenCode default.
+- Note: Explicit Hone-side overrides through `agent.opencode.*` or `kclaw models set ...` remain supported for users who want Hone to pin a different route than their local OpenCode default.
 
 ## D-2026-04-17-01 Use Inline `file://` Markers As The Canonical Local Image Contract
 

@@ -94,19 +94,19 @@ Honeclaw（或称 Hone）是一个使用 **Rust** 编写的开源个人投研辅
 ### 方案 A：通过 `curl | bash` 安装 (macOS/Linux)
 
 ```shell
-curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_hone_cli.sh | bash
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+curl -fsSL https://raw.githubusercontent.com/B-M-Capital-Research/honeclaw/main/scripts/install_kclaw.sh | bash
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
 ### 方案 B：通过 Homebrew 安装
 
 ```shell
 brew install B-M-Capital-Research/honeclaw/honeclaw
-hone-cli doctor
-hone-cli onboard
-hone-cli start
+kclaw doctor
+kclaw onboard
+kclaw start
 ```
 
 ### 方案 C：源码开发模式
@@ -156,13 +156,3 @@ chmod +x launch.sh
 📄 License
 
 本项目采用 MIT 协议。
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=B-M-Capital-Research%2Fhoneclaw&type=date&logscale=&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=B-M-Capital-Research/honeclaw&type=date&legend=top-left" />
- </picture>
-</a>

@@ -209,7 +209,7 @@ if [[ ! -f "$INSTALL_ROOT/soul.md" ]]; then
 fi
 mkdir -p "$INSTALL_ROOT/data/runtime"
 
-WRAPPER_PATH="$BIN_DIR/hone-cli"
+WRAPPER_PATH="$BIN_DIR/kclaw"
 cat > "$WRAPPER_PATH" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -224,7 +224,7 @@ export HONE_DATA_DIR="${HONE_DATA_DIR:-$HONE_HOME/data}"
 export HONE_SKILLS_DIR="${HONE_SKILLS_DIR:-$CURRENT_ROOT/share/honeclaw/skills}"
 export HONE_WEB_DIST_DIR="${HONE_WEB_DIST_DIR:-$CURRENT_ROOT/share/honeclaw/web}"
 
-exec "$CURRENT_ROOT/bin/hone-cli" "$@"
+exec "$CURRENT_ROOT/bin/kclaw" "$@"
 EOF
 chmod +x "$WRAPPER_PATH"
 
@@ -249,21 +249,21 @@ esac
 
 if [[ "$run_onboard" == "1" ]]; then
   if ! HONE_HOME="$INSTALL_ROOT" "$WRAPPER_PATH" onboard; then
-    echo "Guided setup exited before completion. You can rerun it later with: hone-cli onboard" >&2
+    echo "Guided setup exited before completion. You can rerun it later with: kclaw onboard" >&2
   fi
 fi
 
 cat <<EOF
-Installed Hone CLI bundle to $DEST_DIR
+Installed Kclaw bundle to $DEST_DIR
 Wrapper: $WRAPPER_PATH
 Config: $INSTALL_ROOT/config.yaml
 Data dir: $INSTALL_ROOT/data
 
 Next steps:
-  hone-cli doctor
-  hone-cli onboard
-  hone-cli configure --section agent --section channels --section providers
-  hone-cli start
+  kclaw doctor
+  kclaw onboard
+  kclaw configure --section agent --section channels --section providers
+  kclaw start
 EOF
 
 if ! path_contains_dir "$BIN_DIR"; then
